@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.text.TextPaint;
+import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
@@ -31,8 +33,8 @@ public class FloorTwinCanvasView extends View {
     private final Paint cardStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint zoneBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint titlePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint binPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint subPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint binPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint subPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
 
     private final List<BinCell> cells = new ArrayList<>();
     private final Map<Character, List<Product>> byZone = new LinkedHashMap<>();
@@ -74,8 +76,8 @@ public class FloorTwinCanvasView extends View {
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
         float d = getResources().getDisplayMetrics().density;
-        int cols = Math.max(2, (int) (width / (112f * d)));
-        float cellH = 74f * d;
+        int cols = computeCols(width, d);
+        float cellH = 78f * d;
         float gap = 8f * d;
         float y = 12f * d;
         for (var entry : byZone.entrySet()) {
@@ -85,6 +87,10 @@ public class FloorTwinCanvasView extends View {
         }
         int minH = Math.round(240f * d);
         setMeasuredDimension(width, Math.max(minH, Math.round(y + 12f * d)));
+    }
+
+    private static int computeCols(int widthPx, float density) {
+        return Math.max(2, (int) (widthPx / (152f * density)));
     }
 
     @Override
@@ -102,10 +108,12 @@ public class FloorTwinCanvasView extends View {
         titlePaint.setColor(night ? 0xFFF1F5F9 : 0xFF0F172A);
         zoneBgPaint.setColor(night ? 0xFF1E293B : 0xFFF1F5F9);
 
-        int cols = Math.max(2, (int) (getWidth() / (112f * d)));
+        int cols = computeCols(getWidth(), d);
         float gap = 8f * d;
         float cellW = (w - gap * (cols - 1) - 16f * d) / cols;
-        float cellH = 74f * d;
+        float cellH = 78f * d;
+        float textPadX = 8f * d;
+        float maxTextW = Math.max(1f, cellW - textPadX * 2f);
 
         float y = 12f * d;
         if (byZone.isEmpty()) {
@@ -157,11 +165,18 @@ public class FloorTwinCanvasView extends View {
 
                 binPaint.setColor(textCol);
                 subPaint.setColor(textCol);
-                canvas.drawText(p.binLocation(), cx + 8f * d, cy + 19f * d, binPaint);
-                String name = p.name().length() > 13 ? p.name().substring(0, 12) + "…" : p.name();
-                canvas.drawText(p.id() + " · " + name, cx + 8f * d, cy + 38f * d, subPaint);
-                canvas.drawText(String.format(Locale.US, "%d %s · %s", p.quantity(), p.unit(), p.status()),
-                        cx + 8f * d, cy + 57f * d, subPaint);
+                CharSequence binLabel = TextUtils.ellipsize(p.binLocation(), binPaint, maxTextW, TextUtils.TruncateAt.END);
+                CharSequence skuLine = TextUtils.ellipsize(p.id() + " · " + p.name(), subPaint, maxTextW, TextUtils.TruncateAt.END);
+                CharSequence statusLine = TextUtils.ellipsize(
+                        String.format(Locale.US, "%d %s · %s", p.quantity(), p.unit(), p.status()),
+                        subPaint, maxTextW, TextUtils.TruncateAt.END);
+
+                canvas.save();
+                canvas.clipRect(box);
+                canvas.drawText(binLabel, 0, binLabel.length(), cx + textPadX, cy + 20f * d, binPaint);
+                canvas.drawText(skuLine, 0, skuLine.length(), cx + textPadX, cy + 40f * d, subPaint);
+                canvas.drawText(statusLine, 0, statusLine.length(), cx + textPadX, cy + 60f * d, subPaint);
+                canvas.restore();
 
                 cells.add(new BinCell(p, box));
             }
