@@ -68,7 +68,12 @@ public class ForecastView {
         if (current != null && products.stream().anyMatch(p -> p.id().equals(current.id()))) {
             skuSelector.setValue(products.stream().filter(p -> p.id().equals(current.id())).findFirst().orElse(null));
         } else if (!products.isEmpty()) {
-            skuSelector.setValue(products.getFirst());
+            // Default to an in-stock SKU with a visible multi-day trajectory instead of a depleted SKU
+            var initial = products.stream()
+                    .filter(p -> !p.isExpired() && p.quantity() > p.reorderLevel())
+                    .findFirst()
+                    .orElse(products.getFirst());
+            skuSelector.setValue(initial);
         }
     }
 
@@ -95,6 +100,7 @@ public class ForecastView {
         fanCanvas.widthProperty().bind(fanHolder.widthProperty());
         fanCanvas.heightProperty().bind(fanHolder.heightProperty());
         fanHolder.setMinWidth(0);
+        fanHolder.setMaxWidth(Double.MAX_VALUE);
         fanHolder.setMinHeight(240);
         fanHolder.setPrefHeight(270);
         fanHolder.widthProperty().addListener((o, a, b) -> redrawFanChart());
@@ -213,40 +219,62 @@ public class ForecastView {
         }
         GraphicsContext g = fanCanvas.getGraphicsContext2D();
         g.clearRect(0, 0, w, h);
-
-        if (activeForecast == null || activeForecast.bands().isEmpty()) {
-            return;
-        }
+        g.setLineWidth(1.0);
+        g.setLineDashes();
 
         double padL = 56;
         double padR = 20;
-        double padT = 18;
+        double padT = 26;
         double padB = 30;
         double plotW = Math.max(40, w - padL - padR);
         double plotH = Math.max(40, h - padT - padB);
 
-        var bands = activeForecast.bands();
-        int maxStock = Math.max(10, bands.stream().mapToInt(DayBand::p90).max().orElse(10));
-        maxStock = Math.max(maxStock, activeForecast.product().reorderLevel() + 5);
-        int horizon = activeForecast.horizonDays();
+        int horizon = activeForecast != null ? activeForecast.horizonDays() : 30;
+        int maxStock = 50;
+        if (activeForecast != null && !activeForecast.bands().isEmpty()) {
+            maxStock = Math.max(10, activeForecast.bands().stream().mapToInt(DayBand::p90).max().orElse(10));
+            maxStock = Math.max(maxStock, activeForecast.product().reorderLevel() + 5);
+        }
 
-        // Gridlines
+        // Horizontal and vertical gridlines (always visible)
         g.setFont(Font.font("JetBrains Mono", 10));
         g.setTextAlign(TextAlignment.RIGHT);
+        Color majorGrid = Color.web(darkMode ? "#475569" : "#94a3b8");
+        Color minorGrid = Color.web(darkMode ? "#263344" : "#dbe3ec");
+        Color axisText = Color.web(darkMode ? "#94a3b8" : "#475569");
+
         for (int t = 0; t <= 4; t++) {
             double frac = t / 4.0;
             double y = padT + plotH - frac * plotH;
-            g.setStroke(t == 0
-                    ? Color.web(darkMode ? "#334155" : "#cbd5e1")
-                    : Color.web(darkMode ? "#1e293b" : "#eef2f6"));
+            g.setStroke(t == 0 ? majorGrid : minorGrid);
+            g.setLineWidth(t == 0 ? 1.3 : 1.0);
             g.strokeLine(padL, y, padL + plotW, y);
-            g.setFill(Color.web(darkMode ? "#94a3b8" : "#64748b"));
+            g.setFill(axisText);
             g.fillText(String.valueOf((int) Math.round(frac * maxStock)), padL - 8, y + 3.5);
         }
+
+        g.setTextAlign(TextAlignment.CENTER);
+        for (int d = 0; d <= horizon; d += 5) {
+            double x = padL + (d / (double) horizon) * plotW;
+            g.setStroke(d == 0 ? majorGrid : minorGrid);
+            g.setLineWidth(d == 0 ? 1.3 : 1.0);
+            g.strokeLine(x, padT, x, padT + plotH);
+            g.setFill(axisText);
+            g.fillText("D" + d, x, padT + plotH + 16);
+        }
+
+        if (activeForecast == null || activeForecast.bands().isEmpty()) {
+            g.setFill(axisText);
+            g.fillText("No forecast data available", padL + plotW / 2.0, padT + plotH / 2.0);
+            return;
+        }
+
+        var bands = activeForecast.bands();
 
         // Reorder level dashed line
         double reorderY = padT + plotH - (activeForecast.product().reorderLevel() / (double) maxStock) * plotH;
         g.setStroke(Color.web("#d97706"));
+        g.setLineWidth(1.4);
         g.setLineDashes(5, 4);
         g.strokeLine(padL, reorderY, padL + plotW, reorderY);
         g.setLineDashes();
@@ -255,46 +283,55 @@ public class ForecastView {
         if (activeForecast.effectiveLeadDays() <= horizon) {
             double leadX = padL + (activeForecast.effectiveLeadDays() / (double) horizon) * plotW;
             g.setStroke(Color.web("#64748b"));
+            g.setLineWidth(1.2);
             g.setLineDashes(3, 3);
             g.strokeLine(leadX, padT, leadX, padT + plotH);
             g.setLineDashes();
-            g.setFill(Color.web("#475569"));
+            g.setFill(axisText);
             g.setTextAlign(TextAlignment.LEFT);
             g.fillText("Lead " + activeForecast.effectiveLeadDays() + "d", leadX + 4, padT + 12);
         }
 
-        // P10-P90 fan polygon
+        // P10-P90 fan polygon + crisp P10 / P90 boundary curves
         int n = bands.size();
         double[] polyX = new double[n * 2];
         double[] polyY = new double[n * 2];
+        double[] p90Y = new double[n];
+        double[] p10Y = new double[n];
+        double[] p50Y = new double[n];
+        double[] xs = new double[n];
         for (int i = 0; i < n; i++) {
             double x = padL + (i / (double) horizon) * plotW;
+            xs[i] = x;
+            p90Y[i] = padT + plotH - (bands.get(i).p90() / (double) maxStock) * plotH;
+            p50Y[i] = padT + plotH - (bands.get(i).p50() / (double) maxStock) * plotH;
+            p10Y[i] = padT + plotH - (bands.get(i).p10() / (double) maxStock) * plotH;
             polyX[i] = x;
-            polyY[i] = padT + plotH - (bands.get(i).p90() / (double) maxStock) * plotH;
+            polyY[i] = p90Y[i];
             polyX[2 * n - 1 - i] = x;
-            polyY[2 * n - 1 - i] = padT + plotH - (bands.get(i).p10() / (double) maxStock) * plotH;
+            polyY[2 * n - 1 - i] = p10Y[i];
         }
-        g.setFill(Color.rgb(4, 120, 87, 0.14));
+        g.setFill(Color.rgb(16, 185, 129, darkMode ? 0.22 : 0.16));
         g.fillPolygon(polyX, polyY, n * 2);
 
-        // P50 median curve
-        g.setStroke(Color.web("#047857"));
-        g.setLineWidth(2.3);
-        for (int i = 0; i < n - 1; i++) {
-            double x1 = padL + (i / (double) horizon) * plotW;
-            double y1 = padT + plotH - (bands.get(i).p50() / (double) maxStock) * plotH;
-            double x2 = padL + ((i + 1) / (double) horizon) * plotW;
-            double y2 = padT + plotH - (bands.get(i + 1).p50() / (double) maxStock) * plotH;
-            g.strokeLine(x1, y1, x2, y2);
-        }
+        g.setStroke(Color.web("#0d9488"));
+        g.setLineWidth(1.3);
+        g.setLineDashes(4, 3);
+        g.strokePolyline(xs, p90Y, n);
+        g.setStroke(Color.web("#0284c7"));
+        g.strokePolyline(xs, p10Y, n);
+        g.setLineDashes();
 
-        // Day axis ticks
-        g.setFill(Color.web("#64748b"));
-        g.setTextAlign(TextAlignment.CENTER);
-        for (int d = 0; d <= horizon; d += 5) {
-            double x = padL + (d / (double) horizon) * plotW;
-            g.fillText("D" + d, x, padT + plotH + 16);
-        }
+        // P50 median curve
+        g.setStroke(Color.web(darkMode ? "#34d399" : "#047857"));
+        g.setLineWidth(2.6);
+        g.strokePolyline(xs, p50Y, n);
+        g.setLineWidth(1.0);
+
+        // Compact legend
+        g.setTextAlign(TextAlignment.RIGHT);
+        g.setFill(axisText);
+        g.fillText("P90 / P50 / P10 · Reorder: " + activeForecast.product().reorderLevel(), padL + plotW, padT - 8);
 
         if (hoverDay >= 0 && hoverDay < bands.size()) {
             var b = bands.get(hoverDay);

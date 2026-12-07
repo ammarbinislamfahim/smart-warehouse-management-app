@@ -4,6 +4,7 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -58,8 +59,18 @@ public class ForecastFragment extends Fragment implements RefreshableFragment {
         fanChart = view.findViewById(R.id.fc_fan_chart);
         MaterialButton runBtn = view.findViewById(R.id.btn_run_forecast);
 
-        surgeSlider.addOnChangeListener((s, v, fromUser) -> surgeLbl.setText(String.format(Locale.US, "Demand Surge: +%.0f%%", v)));
-        delaySlider.addOnChangeListener((s, v, fromUser) -> delayLbl.setText(String.format(Locale.US, "Supplier Delay: +%.0f days", v)));
+        surgeSlider.addOnChangeListener((s, v, fromUser) -> {
+            surgeLbl.setText(String.format(Locale.US, "Demand Surge: +%.0f%%", v));
+            if (fromUser) runSimulation();
+        });
+        delaySlider.addOnChangeListener((s, v, fromUser) -> {
+            delayLbl.setText(String.format(Locale.US, "Supplier Delay: +%.0f days", v));
+            if (fromUser) runSimulation();
+        });
+        skuSp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View v, int pos, long id) { runSimulation(); }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
         runBtn.setOnClickListener(v -> runSimulation());
 
         refreshData();
@@ -70,8 +81,18 @@ public class ForecastFragment extends Fragment implements RefreshableFragment {
         if (repo == null) return;
         products = repo.getAllProducts();
         var labels = new ArrayList<String>();
-        for (var p : products) labels.add(p.id() + " · " + p.name() + " (" + p.quantity() + ")");
+        int defaultIdx = 0;
+        for (int i = 0; i < products.size(); i++) {
+            Product p = products.get(i);
+            labels.add(p.id() + " · " + p.name() + " (" + p.quantity() + ")");
+            if (defaultIdx == 0 && !p.isExpired() && p.quantity() > p.reorderLevel()) {
+                defaultIdx = i;
+            }
+        }
         skuSp.setAdapter(new ArrayAdapter<>(requireContext(), android.R.layout.simple_spinner_dropdown_item, labels));
+        if (!products.isEmpty()) {
+            skuSp.setSelection(defaultIdx);
+        }
         runSimulation();
     }
 
@@ -99,6 +120,6 @@ public class ForecastFragment extends Fragment implements RefreshableFragment {
                 p.id(), p.name(), res.effectiveLeadDays(), res.avgDailyDemand(),
                 res.stockoutProbabilityPct(), res.medianStockAtHorizon(),
                 res.revenueAtRiskTk().toPlainString()));
-        fanChart.setBands(res.bands());
+        fanChart.setForecast(res.bands(), p.reorderLevel(), res.effectiveLeadDays());
     }
 }

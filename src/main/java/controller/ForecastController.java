@@ -80,8 +80,9 @@ public class ForecastController {
             }
         }
 
-        allRisks.sort(Comparator.comparingDouble(ForecastResult::stockoutProbabilityPct).reversed()
-                .thenComparing(ForecastResult::revenueAtRiskTk).reversed());
+        allRisks.sort(Comparator.comparingDouble(ForecastResult::stockoutProbabilityPct)
+                .thenComparing(ForecastResult::revenueAtRiskTk)
+                .reversed());
 
         if (selectedResult == null && !allRisks.isEmpty()) {
             selectedResult = allRisks.getFirst();
