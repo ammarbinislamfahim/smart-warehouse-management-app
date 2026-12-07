@@ -78,41 +78,44 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
 
         connectBtn.setOnClickListener(v -> {
             String url = lanUrlEt.getText().toString().trim();
-            lanRespTv.setText("Connecting and downloading warehouse snapshot...");
+            lanRespTv.setText("Connecting to laptop server...");
             repo.connectToServerAsync(url, (health, err) -> {
                 if (!isAdded()) return;
                 if (err != null) {
-                    lanRespTv.setText("Connect failed: " + err.getMessage());
+                    lanRespTv.setText("Could not connect: " + err.getMessage());
                 } else {
-                    lanRespTv.setText("Connected & synced:\n" + health);
+                    lanRespTv.setText("Online · Synced with " + repo.getServerUrl());
                     notifyShellRefresh();
                 }
             });
         });
 
         syncNowBtn.setOnClickListener(v -> {
-            lanRespTv.setText("Syncing snapshot from laptop server...");
+            lanRespTv.setText("Syncing latest data...");
             repo.syncFromServerAsync((ok, err) -> {
                 if (!isAdded()) return;
                 if (err != null) {
-                    lanRespTv.setText("Sync failed: " + err.getMessage());
+                    lanRespTv.setText("Server unreachable: " + err.getMessage());
                 } else if (Boolean.TRUE.equals(ok)) {
-                    lanRespTv.setText("Synced latest data from laptop server.");
+                    lanRespTv.setText("Online · Data up to date (" + repo.getServerUrl() + ")");
                     notifyShellRefresh();
                 } else {
-                    lanRespTv.setText("Not connected to a laptop server yet.");
+                    lanRespTv.setText("Currently in Offline mode. Tap Connect & Sync first.");
                 }
             });
         });
 
         disconnectBtn.setOnClickListener(v -> {
             repo.disconnectServer();
-            lanRespTv.setText("Switched to Standalone offline mode.");
+            lanRespTv.setText("Offline · Switched to Standalone mode.");
             updateServerModeBanner();
+            if (getActivity() instanceof MainActivity ma) {
+                ma.refreshAll();
+            }
         });
 
         pingBtn.setOnClickListener(v -> {
-            lanRespTv.setText("Checking laptop server health...");
+            lanRespTv.setText("Checking server connection...");
             lanClient.get(lanUrlEt.getText().toString(), "/api/health", res -> {
                 if (isAdded()) lanRespTv.setText(res);
             });

@@ -26,6 +26,7 @@ import com.example.warehouse.model.WarehouseSimulation;
 import com.example.warehouse.ui.RefreshableFragment;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.slider.Slider;
+import com.google.android.material.snackbar.Snackbar;
 
 /**
  * Forecast Lab fragment running 500-trial Monte Carlo stochastic demand & supply shock simulations.
@@ -40,6 +41,7 @@ public class ForecastFragment extends Fragment implements RefreshableFragment {
     private TextView summaryTv;
     private ForecastFanChartView fanChart;
     private List<Product> products = new ArrayList<>();
+    private int manualRunCount = 0;
 
     @Nullable
     @Override
@@ -61,17 +63,17 @@ public class ForecastFragment extends Fragment implements RefreshableFragment {
 
         surgeSlider.addOnChangeListener((s, v, fromUser) -> {
             surgeLbl.setText(String.format(Locale.US, "Demand Surge: +%.0f%%", v));
-            if (fromUser) runSimulation();
+            if (fromUser) runSimulation(false);
         });
         delaySlider.addOnChangeListener((s, v, fromUser) -> {
             delayLbl.setText(String.format(Locale.US, "Supplier Delay: +%.0f days", v));
-            if (fromUser) runSimulation();
+            if (fromUser) runSimulation(false);
         });
         skuSp.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-            @Override public void onItemSelected(AdapterView<?> parent, View v, int pos, long id) { runSimulation(); }
+            @Override public void onItemSelected(AdapterView<?> parent, View v, int pos, long id) { runSimulation(false); }
             @Override public void onNothingSelected(AdapterView<?> parent) {}
         });
-        runBtn.setOnClickListener(v -> runSimulation());
+        runBtn.setOnClickListener(v -> runSimulation(true));
 
         refreshData();
     }
@@ -93,17 +95,21 @@ public class ForecastFragment extends Fragment implements RefreshableFragment {
         if (!products.isEmpty()) {
             skuSp.setSelection(defaultIdx);
         }
-        runSimulation();
+        runSimulation(false);
     }
 
-    private void runSimulation() {
+    private void runSimulation(boolean manualTrigger) {
         if (products.isEmpty()) return;
+        if (manualTrigger) {
+            manualRunCount++;
+        }
         Product p = products.get(Math.max(0, skuSp.getSelectedItemPosition()));
         var supMap = new HashMap<String, Supplier>();
         for (var s : repo.getAllSuppliers()) supMap.put(s.id(), s);
         int leadDays = (p.supplierId() != null && supMap.containsKey(p.supplierId()))
                 ? supMap.get(p.supplierId()).leadTimeDays() : 5;
 
+        long seed = 2026L + (manualTrigger ? manualRunCount * 97L : 0L);
         var res = WarehouseSimulation.simulateForecast(
                 p,
                 repo.getAllMovementsChronological(),
@@ -112,14 +118,20 @@ public class ForecastFragment extends Fragment implements RefreshableFragment {
                 Math.round(delaySlider.getValue()),
                 21,
                 500,
-                2026L
+                seed
         );
 
+        String runLabel = manualRunCount > 0 ? " · Run #" + manualRunCount : "";
         summaryTv.setText(String.format(Locale.US,
-                "SKU: %s (%s)\nEffective Lead: %d days · Avg Demand: %.1f/day\nStockout Risk: %.1f%% · Median Day-21: %d units\nRevenue at Risk: Tk %s",
-                p.id(), p.name(), res.effectiveLeadDays(), res.avgDailyDemand(),
+                "SKU: %s (%s)%s\nEffective Lead: %d days · Avg Demand: %.1f/day\nLead Stockout Risk: %.1f%% · Day-21 Median: %d units\n21-Day Revenue at Risk: Tk %s",
+                p.id(), p.name(), runLabel, res.effectiveLeadDays(), res.avgDailyDemand(),
                 res.stockoutProbabilityPct(), res.medianStockAtHorizon(),
                 res.revenueAtRiskTk().toPlainString()));
         fanChart.setForecast(res.bands(), p.reorderLevel(), res.effectiveLeadDays());
+        if (manualTrigger && getView() != null) {
+            Snackbar.make(getView(), String.format(Locale.US,
+                    "Completed 500 trials (#%d) for %s · Day-21 Median: %d %s",
+                    manualRunCount, p.id(), res.medianStockAtHorizon(), p.unit()), Snackbar.LENGTH_SHORT).show();
+        }
     }
 }

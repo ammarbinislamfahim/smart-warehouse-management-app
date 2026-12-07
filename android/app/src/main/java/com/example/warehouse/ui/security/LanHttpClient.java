@@ -3,6 +3,8 @@ package com.example.warehouse.ui.security;
 import android.os.Handler;
 import android.os.Looper;
 
+import org.json.JSONObject;
+
 import java.io.BufferedReader;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -25,7 +27,7 @@ public final class LanHttpClient {
     public void get(String baseUrl, String path, Consumer<String> onResult) {
         executor.execute(() -> {
             String resp = executeRequest(trimBase(baseUrl) + path, "GET", null);
-            mainHandler.post(() -> onResult.accept(resp));
+            mainHandler.post(() -> onResult.accept(formatFriendlyResponse(path, resp)));
         });
     }
 
@@ -34,8 +36,35 @@ public final class LanHttpClient {
             String form = "sku=" + enc(sku) + "&type=" + enc(type) + "&qty=" + qty
                     + "&ref=ANDROID-LAN&operator=Android-Handheld";
             String resp = executeRequest(trimBase(baseUrl) + "/api/scan", "POST", form);
-            mainHandler.post(() -> onResult.accept(resp));
+            mainHandler.post(() -> onResult.accept(formatFriendlyResponse("/api/scan", resp)));
         });
+    }
+
+    private static String formatFriendlyResponse(String path, String raw) {
+        if (raw == null || raw.startsWith("Connection failed:") || raw.startsWith("Error:")) {
+            return raw == null ? "No response from server" : raw;
+        }
+        try {
+            JSONObject obj = new JSONObject(raw);
+            if (obj.has("error")) {
+                return "Server error: " + obj.optString("error");
+            }
+            if ("/api/health".equals(path)) {
+                int port = obj.optInt("port", 8085);
+                return "Online · Laptop server healthy (Port " + port + ")";
+            }
+            if ("/api/scan".equals(path)) {
+                return String.format(java.util.Locale.US, "Recorded scan: %s %s (%d -> %d)",
+                        obj.optString("sku"), obj.optString("type"),
+                        obj.optInt("before"), obj.optInt("after"));
+            }
+            if ("/api/analytics".equals(path)) {
+                return String.format(java.util.Locale.US, "Online · %d SKUs · %d units · Valuation Tk %s",
+                        obj.optInt("totalSkus"), obj.optInt("totalUnits"), obj.optString("retailValueTk", "0"));
+            }
+        } catch (Exception ignored) {
+        }
+        return "Connected successfully";
     }
 
     private static String trimBase(String url) {
@@ -76,7 +105,10 @@ public final class LanHttpClient {
                     }
                 }
             }
-            return "HTTP " + code + "\n" + sb;
+            if (code >= 400 && sb.length() == 0) {
+                return "Error: HTTP " + code;
+            }
+            return sb.toString();
         } catch (Exception e) {
             return "Connection failed: " + e.getMessage();
         } finally {

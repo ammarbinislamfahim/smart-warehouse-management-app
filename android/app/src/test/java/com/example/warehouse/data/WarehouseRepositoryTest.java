@@ -193,6 +193,18 @@ public class WarehouseRepositoryTest {
             assertEquals("P-REM-1", repo.getAllProducts().get(0).id());
             assertEquals(42, repo.findProduct("P-REM-1").orElseThrow().quantity());
             assertEquals(1, repo.getAllOrders().size());
+            CountDownLatch healthLatch = new CountDownLatch(1);
+            AtomicReference<Boolean> onlineRef = new AtomicReference<>(Boolean.FALSE);
+            repo.checkServerReachableAsync((ok, err) -> {
+                onlineRef.set(ok);
+                healthLatch.countDown();
+            });
+            long healthDeadline = System.currentTimeMillis() + 5000;
+            while (!healthLatch.await(25, TimeUnit.MILLISECONDS) && System.currentTimeMillis() < healthDeadline) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle();
+            }
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertTrue(Boolean.TRUE.equals(onlineRef.get()));
             repo.disconnectServer();
             assertFalse(repo.isServerMode());
         } finally {

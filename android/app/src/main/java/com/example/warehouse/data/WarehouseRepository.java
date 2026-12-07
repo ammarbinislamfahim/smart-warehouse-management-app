@@ -104,6 +104,22 @@ public class WarehouseRepository implements AutoPilotEngine.WarehouseOps {
         });
     }
 
+    public void checkServerReachableAsync(SyncCallback<Boolean> callback) {
+        if (!isServerMode()) {
+            postResult(callback, Boolean.FALSE, null);
+            return;
+        }
+        String url = getServerUrl();
+        IO_EXECUTOR.execute(() -> {
+            try {
+                remote.checkHealth(url);
+                postResult(callback, Boolean.TRUE, null);
+            } catch (Exception e) {
+                postResult(callback, Boolean.FALSE, e);
+            }
+        });
+    }
+
     public void saveProductAsync(Product p, boolean createOnly, SyncCallback<Void> cb) {
         runWrite(() -> {
             remote.saveProduct(p, createOnly);

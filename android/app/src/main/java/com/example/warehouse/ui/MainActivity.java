@@ -300,7 +300,7 @@ public class MainActivity extends AppCompatActivity {
     private void syncWithServer(boolean showToast) {
         repo.syncFromServerAsync((ok, err) -> {
             if (isFinishing() || isDestroyed()) return;
-            updateConnectionSubtitle();
+            updateConnectionSubtitle(err == null && Boolean.TRUE.equals(ok));
             if (err != null) {
                 if (showToast) {
                     Snackbar.make(findViewById(R.id.fragment_container),
@@ -317,8 +317,16 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateConnectionSubtitle() {
+        updateConnectionSubtitle(true);
+    }
+
+    private void updateConnectionSubtitle(boolean reachable) {
         if (toolbar == null || repo == null) return;
-        toolbar.setSubtitle(repo.isServerMode() ? "Synced · " + repo.getServerUrl() : null);
+        if (!repo.isServerMode()) {
+            toolbar.setSubtitle("Offline · Standalone");
+        } else {
+            toolbar.setSubtitle((reachable ? "Online · " : "Server unreachable · ") + repo.getServerUrl());
+        }
     }
 
     private void refreshLocalViews() {

@@ -15,20 +15,8 @@
             android:layout_height="wrap_content"
             app:cardCornerRadius="12dp">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="12dp">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Anomaly &amp; Fraud Radar" android:textSize="15sp" android:textStyle="bold" />
-                <com.google.android.material.button.MaterialButton android:id="@+id/btn_sec_scan" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Run Security Audit" />
-                <TextView android:id="@+id/tv_sec_alerts" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:fontFamily="monospace" android:textSize="12sp" />
-            </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
-
-        <com.google.android.material.card.MaterialCardView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
-            app:cardCornerRadius="12dp">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="12dp">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Laptop Server Mode" android:textSize="15sp" android:textStyle="bold" />
-                <TextView android:id="@+id/tv_server_mode_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Mode: Standalone" android:textColor="@color/wm_on_surface_muted" android:textSize="12sp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Laptop Server Connection" android:textSize="15sp" android:textStyle="bold" />
+                <TextView android:id="@+id/tv_server_mode_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Mode: Offline (Standalone)" android:textColor="@color/wm_on_surface_muted" android:textSize="12sp" />
 
                 <EditText android:id="@+id/et_lan_url" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:hint="http://192.168.1.10:8085" android:inputType="textUri" />
 
@@ -41,7 +29,9 @@
                     <com.google.android.material.button.MaterialButton android:id="@+id/btn_sync_now" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_weight="1" android:text="Sync Now" />
                 </LinearLayout>
 
-                <com.google.android.material.button.MaterialButton android:id="@+id/btn_disconnect_server" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Switch to Standalone Mode" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btn_disconnect_server" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Switch to Offline Mode" />
+
+                <TextView android:id="@+id/tv_lan_resp" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Enter your laptop LAN URL or use 10.0.2.2:8085 on the emulator." android:textColor="@color/wm_on_surface_muted" android:textSize="12sp" />
 
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Quick Scanner Check" android:textSize="13sp" android:textStyle="bold" />
                 <Spinner android:id="@+id/sp_lan_sku" android:layout_width="match_parent" android:layout_height="wrap_content" />
@@ -49,11 +39,21 @@
                 <EditText android:id="@+id/et_lan_qty" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Quantity" android:inputType="number" android:text="5" />
 
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:orientation="horizontal">
-                    <com.google.android.material.button.MaterialButton android:id="@+id/btn_lan_ping" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:layout_weight="1" android:text="Ping Health" />
+                    <com.google.android.material.button.MaterialButton android:id="@+id/btn_lan_ping" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="6dp" android:layout_weight="1" android:text="Ping Server" />
                     <com.google.android.material.button.MaterialButton android:id="@+id/btn_lan_send" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="6dp" android:layout_weight="1" android:text="Send Scan" />
                 </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
 
-                <TextView android:id="@+id/tv_lan_resp" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:fontFamily="monospace" android:text="Enter laptop LAN IP or 10.0.2.2:8085 on emulator." android:textSize="11.5sp" />
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            app:cardCornerRadius="12dp">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="12dp">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Anomaly &amp; Fraud Radar" android:textSize="15sp" android:textStyle="bold" />
+                <com.google.android.material.button.MaterialButton android:id="@+id/btn_sec_scan" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Run Security Audit" />
+                <TextView android:id="@+id/tv_sec_alerts" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:fontFamily="monospace" android:textSize="12sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
