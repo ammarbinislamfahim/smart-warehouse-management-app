@@ -78,12 +78,12 @@ public final class HashChain {
             );
             if (!recomputed.equals(m.entryHash())) {
                 return new IntegrityReport(false, i + 1, m.id(),
-                        "Tamper detected at entry #" + m.id() + " (" + m.productId() + "): SHA-256 mismatch");
+                        "Tamper detected at entry #" + m.id() + " (" + m.productId() + "): audit signature mismatch");
             }
             expectedPrev = m.entryHash();
         }
         return new IntegrityReport(true, chronological.size(), -1L,
-                "SHA-256 chain verified: " + chronological.size() + " entries intact");
+                "Audit chain verified: " + chronological.size() + " entries intact");
     }
 
     public static int computeSignedDelta(MovementType type, int amount) {

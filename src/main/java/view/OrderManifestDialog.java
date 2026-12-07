@@ -130,8 +130,8 @@ public class OrderManifestDialog {
         totalsRow.setAlignment(Pos.CENTER_LEFT);
 
         var auditStamp = new Label(ledgerIntact
-                ? "Audit verification: SHA-256 hash chain intact"
-                : "Audit warning: SHA-256 ledger integrity requires review");
+                ? "Audit verification: stock ledger intact"
+                : "Audit warning: ledger integrity requires review");
         auditStamp.setStyle("-fx-font-family: 'JetBrains Mono', monospace; -fx-font-size: 11px; -fx-text-fill: "
                 + (ledgerIntact ? "#047857;" : "#b91c1c;"));
 

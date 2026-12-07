@@ -81,7 +81,7 @@ public final class AutoPilotEngine {
                     expiredUnits += Math.abs(saved.quantityDelta());
                     log.add("[QUARANTINED] " + p.id() + " (" + p.name() + "): wrote off "
                             + Math.abs(saved.quantityDelta()) + " expired " + p.unit()
-                            + " · SHA-256 " + saved.shortHash());
+                            + " · Audit #" + saved.shortHash());
                 } else {
                     log.add("[EXPIRY ALERT] " + p.id() + " (" + p.name() + "): "
                             + p.quantity() + " " + p.unit() + " expired (" + p.status() + ")");

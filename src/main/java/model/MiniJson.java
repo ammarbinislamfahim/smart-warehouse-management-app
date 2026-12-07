@@ -215,7 +215,10 @@ public final class MiniJson {
         if (raw.isEmpty() || "-".equals(raw)) {
             throw new IllegalArgumentException("Invalid number at position " + start);
         }
-        return isFloat ? Double.parseDouble(raw) : Long.parseLong(raw);
+        if (isFloat) {
+            return Double.valueOf(raw);
+        }
+        return Long.valueOf(raw);
     }
 
     private void skipWs() {

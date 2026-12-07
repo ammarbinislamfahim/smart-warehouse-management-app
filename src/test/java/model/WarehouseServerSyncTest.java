@@ -88,6 +88,101 @@ public class WarehouseServerSyncTest {
             assertEquals(30, pm.find("P900").orElseThrow().quantity());
             assertTrue(mm.verifyLedgerIntegrity().valid());
             assertEquals(new BigDecimal("80.00"), pm.find("P900").orElseThrow().price());
+
+            // Production smoke: duplicate createOnly rejected (400), warehouse transfer + delete, scan, movement rollback, order cancel, autopilot
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/health")).GET().build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/analytics")).GET().build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/products")).GET().build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/suppliers")).GET().build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/warehouses")).GET().build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/orders")).GET().build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/movements")).GET().build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+
+            // Duplicate SKU createOnly -> HTTP 400
+            String dupProd = String.format(
+                    "{\"id\":\"P900\",\"name\":\"Dup\",\"category\":\"Dry Goods\",\"makingDate\":\"%s\",\"expiryDate\":\"%s\",\"costPrice\":\"10.00\",\"price\":\"20.00\",\"quantity\":1,\"reorderLevel\":1,\"unit\":\"pack\",\"createOnly\":true}",
+                    LocalDate.now(), LocalDate.now().plusDays(10));
+            assertEquals(400, http.send(HttpRequest.newBuilder(URI.create(base + "/api/products/save"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(dupProd)).build(),
+                    HttpResponse.BodyHandlers.ofString()).statusCode());
+
+            // Warehouse CRUD + transfer
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/warehouses/save"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"id\":\"WH-TMP\",\"name\":\"Temp Hub\",\"address\":\"Dhaka\",\"managerName\":\"Ops\",\"capacity\":500,\"active\":true,\"createOnly\":true}"))
+                    .build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/products/transfer"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"productId\":\"P900\",\"warehouseId\":\"WH-TMP\",\"reason\":\"Rebalance\",\"operator\":\"QA\"}"))
+                    .build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals("WH-TMP", pm.find("P900").orElseThrow().warehouseId());
+
+            // Movement record + insufficient stock rollback (400)
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/movements/record"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"productId\":\"P900\",\"type\":\"RECEIPT\",\"amount\":5,\"referenceNo\":\"RCV-9\",\"reason\":\"Smoke\",\"createdBy\":\"QA\"}"))
+                    .build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(35, pm.find("P900").orElseThrow().quantity());
+
+            assertEquals(400, http.send(HttpRequest.newBuilder(URI.create(base + "/api/movements/record"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"productId\":\"P900\",\"type\":\"DISPATCH\",\"amount\":9999,\"referenceNo\":\"BAD\",\"reason\":\"Oversell\",\"createdBy\":\"QA\"}"))
+                    .build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(35, pm.find("P900").orElseThrow().quantity());
+
+            // Scan endpoint
+            var scanResp = http.send(HttpRequest.newBuilder(URI.create(base + "/api/scan"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"sku\":\"P900\",\"type\":\"DISPATCH\",\"qty\":5}"))
+                    .build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals("Scan failed: " + scanResp.body(), 200, scanResp.statusCode());
+            assertEquals(30, pm.find("P900").orElseThrow().quantity());
+
+            // Supplier CRUD
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/suppliers/save"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"id\":\"SUP-TMP\",\"name\":\"Temp Sup\",\"contactName\":\"Ali\",\"email\":\"a@b.c\",\"phone\":\"017\",\"address\":\"Dhaka\",\"leadTimeDays\":3,\"notes\":\"QA\",\"createOnly\":true}"))
+                    .build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/suppliers/delete"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"id\":\"SUP-TMP\"}"))
+                    .build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+
+            // Cancel order & Auto-Pilot
+            String cancelOrd = String.format(
+                    "{\"id\":\"SO-TMP-1\",\"type\":\"DISPATCH\",\"partnerName\":\"QA Buyer\",\"warehouseId\":\"WH-TMP\",\"orderDate\":\"%s\",\"expectedDate\":\"%s\",\"notes\":\"Cancel smoke\",\"createOnly\":true,\"items\":[{\"productId\":\"P900\",\"productName\":\"Test Sync Item\",\"quantity\":2,\"unitPrice\":\"80.00\"}]}",
+                    LocalDate.now(), LocalDate.now().plusDays(1));
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/orders/save"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(cancelOrd)).build(),
+                    HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/orders/cancel"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"id\":\"SO-TMP-1\"}"))
+                    .build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(Order.OrderStatus.CANCELLED, om.getAll().stream().filter(o -> "SO-TMP-1".equals(o.id())).findFirst().orElseThrow().status());
+            assertEquals(400, http.send(HttpRequest.newBuilder(URI.create(base + "/api/orders/fulfill"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"id\":\"SO-TMP-1\",\"operator\":\"QA\"}"))
+                    .build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+
+            // Auto-Pilot endpoint
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/autopilot"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"executeAutoPo\":true,\"quarantineExpired\":true}"))
+                    .build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+
+            // Clean up WH-TMP (transfer back first)
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/products/transfer"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"productId\":\"P900\",\"warehouseId\":\"WH-DHAKA\",\"reason\":\"Restore\",\"operator\":\"QA\"}"))
+                    .build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertEquals(200, http.send(HttpRequest.newBuilder(URI.create(base + "/api/warehouses/delete"))
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString("{\"id\":\"WH-TMP\"}"))
+                    .build(), HttpResponse.BodyHandlers.ofString()).statusCode());
+            assertTrue(mm.verifyLedgerIntegrity().valid());
         } finally {
             server.stop();
         }
