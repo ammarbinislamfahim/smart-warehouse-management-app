@@ -149,15 +149,18 @@ public class WarehouseRepositoryTest {
                     BufferedReader br = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
                     String reqLine = br.readLine();
                     if (reqLine == null) continue;
+                    StringBuilder reqHeaders = new StringBuilder();
                     String line;
                     while ((line = br.readLine()) != null && !line.isEmpty()) {
-                        // Drain request headers
+                        reqHeaders.append(line).append('\n');
                     }
-                    String body = reqLine.contains("/api/health")
-                            ? "{\"status\":\"ok\",\"port\":8085}"
-                            : snapshotJson;
+                    boolean authorized = reqHeaders.toString().toLowerCase().contains("x-warehouse-token: test-pair-key");
+                    String statusLine = authorized ? "HTTP/1.1 200 OK" : "HTTP/1.1 401 Unauthorized";
+                    String body = !authorized
+                            ? "{\"error\":\"Unauthorized\"}"
+                            : (reqLine.contains("/api/health") ? "{\"status\":\"ok\",\"port\":8085}" : snapshotJson);
                     byte[] payload = body.getBytes(StandardCharsets.UTF_8);
-                    String headers = "HTTP/1.1 200 OK\r\n"
+                    String headers = statusLine + "\r\n"
                             + "Content-Type: application/json; charset=utf-8\r\n"
                             + "Content-Length: " + payload.length + "\r\n"
                             + "Connection: close\r\n\r\n";
@@ -173,9 +176,25 @@ public class WarehouseRepositoryTest {
         httpThread.start();
         try {
             String url = "http://127.0.0.1:" + server.getLocalPort();
+            // Unauthenticated connect fails cleanly with 401 error
+            CountDownLatch badLatch = new CountDownLatch(1);
+            AtomicReference<Exception> badErr = new AtomicReference<>();
+            repo.connectToServerAsync(url, "WRONG", (res, err) -> {
+                badErr.set(err);
+                badLatch.countDown();
+            });
+            long badDeadline = System.currentTimeMillis() + 5000;
+            while (!badLatch.await(25, TimeUnit.MILLISECONDS) && System.currentTimeMillis() < badDeadline) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle();
+            }
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(badErr.get() == null);
+            assertFalse(repo.isServerMode());
+
+            // Valid pairing token authenticates and syncs snapshot
             CountDownLatch latch = new CountDownLatch(1);
             AtomicReference<Exception> errRef = new AtomicReference<>();
-            repo.connectToServerAsync(url, (res, err) -> {
+            repo.connectToServerAsync(url, "TEST-PAIR-KEY", (res, err) -> {
                 errRef.set(err);
                 latch.countDown();
             });

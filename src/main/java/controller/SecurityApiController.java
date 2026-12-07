@@ -88,20 +88,27 @@ public class SecurityApiController {
                         false);
             }
         });
+        view.revealKeyButton.setOnAction(e -> view.toggleRevealKey());
+        view.rotateKeyButton.setOnAction(e -> {
+            String nextKey = httpServer.rotateAccessToken();
+            view.setServerState(httpServer.isRunning(), httpServer.getPort(),
+                    view.lanToggleCheck.isSelected(), nextKey);
+            statusCallback.accept("Rotated pairing access key — re-pair mobile devices", false);
+        });
         view.launchScannerButton.setOnAction(e -> openScannerWindow());
     }
 
     public void startServer() {
         boolean allowLan = view.lanToggleCheck.isSelected();
         int port = httpServer.start(8085, allowLan);
-        view.setServerState(true, port, allowLan);
+        view.setServerState(true, port, allowLan, httpServer.getAccessToken());
     }
 
     public void openScannerWindow() {
         if (!httpServer.isRunning()) {
             startServer();
         }
-        new HandheldScannerWindow(httpServer.getPort(), productModel.getAll()).show();
+        new HandheldScannerWindow(httpServer.getPort(), httpServer.getAccessToken(), productModel.getAll()).show();
     }
 
     public void reload() {

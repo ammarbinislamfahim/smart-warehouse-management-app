@@ -66,19 +66,28 @@ public class WarehouseRepository implements AutoPilotEngine.WarehouseOps {
         return remote.getServerUrl();
     }
 
+    public String getServerToken() {
+        return remote.getServerToken();
+    }
+
     public void disconnectServer() {
-        remote.setServerConfig(remote.getServerUrl(), false);
+        remote.setServerConfig(remote.getServerUrl(), remote.getServerToken(), false);
     }
 
     public void connectToServerAsync(String baseUrl, SyncCallback<String> callback) {
+        connectToServerAsync(baseUrl, remote.getServerToken(), callback);
+    }
+
+    public void connectToServerAsync(String baseUrl, String accessToken, SyncCallback<String> callback) {
         IO_EXECUTOR.execute(() -> {
             try {
                 String normalized = baseUrl == null ? "" : baseUrl.trim();
                 while (normalized.endsWith("/")) {
                     normalized = normalized.substring(0, normalized.length() - 1);
                 }
-                String health = remote.checkHealth(normalized);
-                remote.setServerConfig(normalized, true);
+                String token = accessToken == null ? "" : accessToken.trim();
+                String health = remote.checkHealth(normalized, token);
+                remote.setServerConfig(normalized, token, true);
                 RemoteWarehouseClient.Snapshot snap = remote.fetchSnapshot();
                 helper.replaceAllFromSnapshot(snap);
                 postResult(callback, health, null);

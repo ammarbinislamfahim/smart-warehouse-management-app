@@ -13,6 +13,8 @@ import java.net.NetworkInterface;
 import java.net.SocketException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -34,6 +36,8 @@ import model.StockMovement.MovementType;
  */
 public class WarehouseHttpServer {
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
+    private static final SecureRandom RNG = new SecureRandom();
+    private static final String TOKEN_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
 
     public record ApiLogEntry(String time, String method, String path, int status, String detail) {
     }
@@ -60,6 +64,7 @@ public class WarehouseHttpServer {
     private HttpServer server;
     private int port = -1;
     private boolean lanEnabled = false;
+    private volatile String accessToken = generateToken();
 
     public WarehouseHttpServer(
             Database db,
@@ -159,6 +164,42 @@ public class WarehouseHttpServer {
         return port;
     }
 
+    public String getAccessToken() {
+        return accessToken;
+    }
+
+    public synchronized String rotateAccessToken() {
+        accessToken = generateToken();
+        log("SECURITY", "/api/*", 200, "Rotated server pairing access key");
+        return accessToken;
+    }
+
+    private static String generateToken() {
+        var sb = new StringBuilder(10);
+        for (int i = 0; i < 10; i++) {
+            sb.append(TOKEN_ALPHABET.charAt(RNG.nextInt(TOKEN_ALPHABET.length())));
+        }
+        return sb.toString();
+    }
+
+    private boolean checkAuthorized(HttpExchange ex) throws IOException {
+        String hdr = ex.getRequestHeaders().getFirst("X-Warehouse-Token");
+        if (hdr == null) {
+            String auth = ex.getRequestHeaders().getFirst("Authorization");
+            if (auth != null && auth.startsWith("Bearer ")) {
+                hdr = auth.substring(7).trim();
+            }
+        }
+        String expected = this.accessToken;
+        if (hdr != null && MessageDigest.isEqual(
+                hdr.trim().getBytes(StandardCharsets.UTF_8),
+                expected.getBytes(StandardCharsets.UTF_8))) {
+            return true;
+        }
+        sendJson(ex, 401, "{\"error\":\"Unauthorized: pair device or enter valid access key\"}", "Unauthorized");
+        return false;
+    }
+
     public static List<String> detectLanIpv4Addresses() {
         var ips = new ArrayList<String>();
         try {
@@ -190,6 +231,9 @@ public class WarehouseHttpServer {
     }
 
     private void handleGet(HttpExchange ex, JsonProducer producer) throws IOException {
+        if (!checkAuthorized(ex)) {
+            return;
+        }
         if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) {
             sendJson(ex, 405, "{\"error\":\"Method not allowed\"}", "Method not allowed");
             return;
@@ -203,6 +247,9 @@ public class WarehouseHttpServer {
     }
 
     private void handlePost(HttpExchange ex, PostHandler handler, boolean mutates) throws IOException {
+        if (!checkAuthorized(ex)) {
+            return;
+        }
         if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
             sendJson(ex, 405, "{\"error\":\"Use POST\"}", "Method not allowed");
             return;
@@ -222,6 +269,9 @@ public class WarehouseHttpServer {
     }
 
     private void handleScan(HttpExchange ex) throws IOException {
+        if (!checkAuthorized(ex)) {
+            return;
+        }
         if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
             sendJson(ex, 405, "{\"error\":\"Use POST /api/scan\"}", "Method not allowed");
             return;

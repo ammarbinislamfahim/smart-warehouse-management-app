@@ -325,7 +325,7 @@ public class MainActivity extends AppCompatActivity {
         if (!repo.isServerMode()) {
             toolbar.setSubtitle("Offline · Standalone");
         } else {
-            toolbar.setSubtitle((reachable ? "Online · " : "Server unreachable · ") + repo.getServerUrl());
+            toolbar.setSubtitle(reachable ? "Online · Synced" : "Offline · Server unreachable");
         }
     }
 

@@ -37,6 +37,7 @@ import com.example.warehouse.model.WarehouseLocation;
 public final class RemoteWarehouseClient {
     private static final String PREFS = "wm_server_prefs";
     private static final String KEY_URL = "server_url";
+    private static final String KEY_TOKEN = "server_token";
     private static final String KEY_ENABLED = "server_enabled";
 
     public record Snapshot(
@@ -58,21 +59,35 @@ public final class RemoteWarehouseClient {
         return prefs.getString(KEY_URL, "");
     }
 
+    public String getServerToken() {
+        return prefs.getString(KEY_TOKEN, "");
+    }
+
     public boolean isServerEnabled() {
         String url = getServerUrl().trim();
         return prefs.getBoolean(KEY_ENABLED, false) && !url.isEmpty();
     }
 
     public void setServerConfig(String url, boolean enabled) {
-        String clean = trimBase(url);
+        setServerConfig(url, getServerToken(), enabled);
+    }
+
+    public void setServerConfig(String url, String token, boolean enabled) {
+        String cleanUrl = trimBase(url);
+        String cleanToken = token == null ? "" : token.trim();
         prefs.edit()
-                .putString(KEY_URL, clean)
-                .putBoolean(KEY_ENABLED, enabled && !clean.isEmpty())
+                .putString(KEY_URL, cleanUrl)
+                .putString(KEY_TOKEN, cleanToken)
+                .putBoolean(KEY_ENABLED, enabled && !cleanUrl.isEmpty())
                 .apply();
     }
 
     public String checkHealth(String baseUrl) throws Exception {
-        String raw = request(trimBase(baseUrl) + "/api/health", "GET", null);
+        return checkHealth(baseUrl, getServerToken());
+    }
+
+    public String checkHealth(String baseUrl, String token) throws Exception {
+        String raw = request(trimBase(baseUrl) + "/api/health", token, "GET", null);
         JSONObject obj = new JSONObject(raw);
         if (!"ok".equalsIgnoreCase(obj.optString("status"))) {
             throw new IllegalStateException("Unexpected server health response");
@@ -81,7 +96,7 @@ public final class RemoteWarehouseClient {
     }
 
     public Snapshot fetchSnapshot() throws Exception {
-        String raw = request(trimBase(getServerUrl()) + "/api/snapshot", "GET", null);
+        String raw = request(trimBase(getServerUrl()) + "/api/snapshot", getServerToken(), "GET", null);
         JSONObject root = new JSONObject(raw);
 
         var warehouses = new ArrayList<WarehouseLocation>();
@@ -343,12 +358,12 @@ public final class RemoteWarehouseClient {
     }
 
     private String postJson(String path, JSONObject body) throws Exception {
-        return request(trimBase(getServerUrl()) + path, "POST", body.toString());
+        return request(trimBase(getServerUrl()) + path, getServerToken(), "POST", body.toString());
     }
 
-    private static String request(String fullUrl, String method, String jsonBody) throws Exception {
+    private static String request(String fullUrl, String token, String method, String jsonBody) throws Exception {
         if (fullUrl == null || fullUrl.trim().isEmpty() || !fullUrl.startsWith("http")) {
-            throw new IllegalArgumentException("Enter a valid server URL, e.g. http://192.168.1.10:8085");
+            throw new IllegalArgumentException("Invalid or missing server endpoint");
         }
         HttpURLConnection conn = null;
         try {
@@ -357,6 +372,9 @@ public final class RemoteWarehouseClient {
             conn.setRequestMethod(method);
             conn.setConnectTimeout(4000);
             conn.setReadTimeout(6000);
+            if (token != null && !token.trim().isEmpty()) {
+                conn.setRequestProperty("X-Warehouse-Token", token.trim());
+            }
             if ("POST".equals(method) && jsonBody != null) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");

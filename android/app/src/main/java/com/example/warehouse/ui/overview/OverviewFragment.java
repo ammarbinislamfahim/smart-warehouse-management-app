@@ -193,7 +193,7 @@ public class OverviewFragment extends Fragment implements RefreshableFragment {
                 if (getActivity() instanceof MainActivity act) act.refreshAll();
                 else refreshData();
                 if (getView() != null) {
-                    Snackbar.make(getView(), "Online · Synced with " + savedUrl, Snackbar.LENGTH_SHORT).show();
+                    Snackbar.make(getView(), "Online · Synced with warehouse server", Snackbar.LENGTH_SHORT).show();
                 }
             }
         });
@@ -204,8 +204,8 @@ public class OverviewFragment extends Fragment implements RefreshableFragment {
             updateConnectionBanner(false, false);
             return;
         }
-        connStatusTv.setText("Checking laptop server...");
-        connSubTv.setText(repo.getServerUrl());
+        connStatusTv.setText("Checking server status...");
+        connSubTv.setText("Verifying connection");
         connToggleBtn.setText("Go Offline");
         connSyncBtn.setText("Sync");
         repo.checkServerReachableAsync((reachable, err) -> {
@@ -218,17 +218,17 @@ public class OverviewFragment extends Fragment implements RefreshableFragment {
         if (connStatusTv == null || repo == null) return;
         if (repo.isServerMode()) {
             if (online) {
-                connStatusTv.setText("ONLINE · Connected to Server");
+                connStatusTv.setText("ONLINE · Connected");
                 connStatusTv.setTextColor(0xFF059669);
-                connSubTv.setText(repo.getServerUrl());
+                connSubTv.setText("Live warehouse sync active");
             } else if (failedCheck) {
                 connStatusTv.setText("OFFLINE · Server Unreachable");
                 connStatusTv.setTextColor(0xFFD97706);
-                connSubTv.setText("Tap Sync to retry (" + repo.getServerUrl() + ")");
+                connSubTv.setText("Tap Sync to retry connection");
             } else {
-                connStatusTv.setText("ONLINE · Synced with Server");
+                connStatusTv.setText("ONLINE · Synced");
                 connStatusTv.setTextColor(0xFF059669);
-                connSubTv.setText(repo.getServerUrl());
+                connSubTv.setText("Live warehouse sync active");
             }
             connToggleBtn.setText("Go Offline");
             connSyncBtn.setText("Sync");
@@ -236,8 +236,8 @@ public class OverviewFragment extends Fragment implements RefreshableFragment {
             connStatusTv.setText(failedCheck ? "OFFLINE · Server Unreachable" : "OFFLINE · Standalone Mode");
             connStatusTv.setTextColor(failedCheck ? 0xFFDC2626 : 0xFF64748B);
             connSubTv.setText(repo.getServerUrl().isEmpty()
-                    ? "Tap Setup to connect to laptop server"
-                    : "Saved server: " + repo.getServerUrl());
+                    ? "Tap Setup to pair with workstation"
+                    : "Local data · Tap Go Online to resume sync");
             connToggleBtn.setText("Go Online");
             connSyncBtn.setText("Setup");
         }

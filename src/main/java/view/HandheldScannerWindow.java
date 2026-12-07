@@ -32,6 +32,7 @@ import model.StockMovement.MovementType;
 public class HandheldScannerWindow {
     private final HttpClient http = HttpClient.newHttpClient();
     private final int port;
+    private final String accessToken;
     private final Stage stage = new Stage();
 
     private final ComboBox<String> skuBox = new ComboBox<>();
@@ -42,8 +43,13 @@ public class HandheldScannerWindow {
     private final Label endpointLabel = new Label();
 
     public HandheldScannerWindow(int port, List<Product> initialProducts) {
+        this(port, "", initialProducts);
+    }
+
+    public HandheldScannerWindow(int port, String accessToken, List<Product> initialProducts) {
         this.port = port;
-        stage.setTitle("Handheld Scanner Terminal · HTTP Client");
+        this.accessToken = accessToken == null ? "" : accessToken;
+        stage.setTitle("Handheld Scanner Terminal");
 
         var title = new Label("Handheld Barcode Terminal");
         title.getStyleClass().add("section-title");
@@ -133,6 +139,7 @@ public class HandheldScannerWindow {
 
         var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/scan"))
                 .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("X-Warehouse-Token", accessToken)
                 .POST(HttpRequest.BodyPublishers.ofString(form))
                 .build();
 
@@ -147,6 +154,7 @@ public class HandheldScannerWindow {
 
     private void fetchAnalytics() {
         var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/analytics"))
+                .header("X-Warehouse-Token", accessToken)
                 .GET()
                 .build();
         http.sendAsync(req, HttpResponse.BodyHandlers.ofString())

@@ -25,17 +25,25 @@ public final class LanHttpClient {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     public void get(String baseUrl, String path, Consumer<String> onResult) {
+        get(baseUrl, "", path, onResult);
+    }
+
+    public void get(String baseUrl, String token, String path, Consumer<String> onResult) {
         executor.execute(() -> {
-            String resp = executeRequest(trimBase(baseUrl) + path, "GET", null);
+            String resp = executeRequest(trimBase(baseUrl) + path, token, "GET", null);
             mainHandler.post(() -> onResult.accept(formatFriendlyResponse(path, resp)));
         });
     }
 
     public void postScan(String baseUrl, String sku, String type, int qty, Consumer<String> onResult) {
+        postScan(baseUrl, "", sku, type, qty, onResult);
+    }
+
+    public void postScan(String baseUrl, String token, String sku, String type, int qty, Consumer<String> onResult) {
         executor.execute(() -> {
             String form = "sku=" + enc(sku) + "&type=" + enc(type) + "&qty=" + qty
                     + "&ref=ANDROID-LAN&operator=Android-Handheld";
-            String resp = executeRequest(trimBase(baseUrl) + "/api/scan", "POST", form);
+            String resp = executeRequest(trimBase(baseUrl) + "/api/scan", token, "POST", form);
             mainHandler.post(() -> onResult.accept(formatFriendlyResponse("/api/scan", resp)));
         });
     }
@@ -79,7 +87,7 @@ public final class LanHttpClient {
         return URLEncoder.encode(v == null ? "" : v, StandardCharsets.UTF_8);
     }
 
-    private static String executeRequest(String fullUrl, String method, String body) {
+    private static String executeRequest(String fullUrl, String token, String method, String body) {
         HttpURLConnection conn = null;
         try {
             URL url = new URL(fullUrl);
@@ -87,6 +95,9 @@ public final class LanHttpClient {
             conn.setRequestMethod(method);
             conn.setConnectTimeout(4000);
             conn.setReadTimeout(4000);
+            if (token != null && !token.trim().isEmpty()) {
+                conn.setRequestProperty("X-Warehouse-Token", token.trim());
+            }
             if ("POST".equals(method) && body != null) {
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded; charset=utf-8");

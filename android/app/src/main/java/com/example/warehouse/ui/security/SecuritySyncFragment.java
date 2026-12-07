@@ -1,5 +1,8 @@
 package com.example.warehouse.ui.security;
 
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -9,10 +12,17 @@ import android.widget.EditText;
 import android.widget.Spinner;
 import android.widget.TextView;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 
+import org.json.JSONObject;
+
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -25,16 +35,23 @@ import com.example.warehouse.model.WarehouseSimulation;
 import com.example.warehouse.ui.MainActivity;
 import com.example.warehouse.ui.RefreshableFragment;
 import com.google.android.material.button.MaterialButton;
+import com.google.android.material.snackbar.Snackbar;
+import com.journeyapps.barcodescanner.ScanContract;
+import com.journeyapps.barcodescanner.ScanOptions;
 
 /**
- * Security Radar (Z-score anomalies + ledger integrity) and Laptop Server Sync controls.
+ * Security Radar (Z-score anomalies + ledger audit) and token-authenticated QR pairing & sync.
  */
 public class SecuritySyncFragment extends Fragment implements RefreshableFragment {
+    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
+
     private WarehouseRepository repo;
     private final LanHttpClient lanClient = new LanHttpClient();
     private TextView alertsTv;
     private TextView modeStatusTv;
+    private View manualSetupPanel;
     private EditText lanUrlEt;
+    private EditText lanTokenEt;
     private Spinner skuSp;
     private Spinner typeSp;
     private EditText qtyEt;
@@ -42,6 +59,27 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
     private MaterialButton disconnectBtn;
     private MaterialButton syncNowBtn;
     private List<Product> products = new ArrayList<>();
+
+    private final ActivityResultLauncher<ScanOptions> pairQrLauncher =
+            registerForActivityResult(new ScanContract(), result -> {
+                if (result.getContents() != null) {
+                    handleScannedPairing(result.getContents().trim());
+                } else if (getView() != null) {
+                    Snackbar.make(getView(), "QR scan cancelled", Snackbar.LENGTH_SHORT).show();
+                }
+            });
+
+    private final ActivityResultLauncher<String> cameraPermLauncher =
+            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
+                if (granted) {
+                    launchPairingQrScanner();
+                } else {
+                    manualSetupPanel.setVisibility(View.VISIBLE);
+                    if (getView() != null) {
+                        Snackbar.make(getView(), "Camera permission needed for QR pairing — use Manual Setup", Snackbar.LENGTH_SHORT).show();
+                    }
+                }
+            });
 
     @Nullable
     @Override
@@ -55,7 +93,11 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
         alertsTv = view.findViewById(R.id.tv_sec_alerts);
         modeStatusTv = view.findViewById(R.id.tv_server_mode_status);
         MaterialButton scanBtn = view.findViewById(R.id.btn_sec_scan);
+        MaterialButton pairQrBtn = view.findViewById(R.id.btn_pair_qr);
+        MaterialButton toggleManualBtn = view.findViewById(R.id.btn_toggle_manual);
+        manualSetupPanel = view.findViewById(R.id.ll_manual_setup);
         lanUrlEt = view.findViewById(R.id.et_lan_url);
+        lanTokenEt = view.findViewById(R.id.et_lan_token);
         MaterialButton emulatorBtn = view.findViewById(R.id.btn_fill_emulator);
         MaterialButton connectBtn = view.findViewById(R.id.btn_connect_sync);
         syncNowBtn = view.findViewById(R.id.btn_sync_now);
@@ -68,39 +110,45 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
         MaterialButton sendBtn = view.findViewById(R.id.btn_lan_send);
 
         String savedUrl = repo.getServerUrl();
-        lanUrlEt.setText(savedUrl.isEmpty() ? "http://10.0.2.2:8085" : savedUrl);
+        if (!savedUrl.isEmpty()) {
+            lanUrlEt.setText(savedUrl);
+        } else if (isEmulator()) {
+            lanUrlEt.setText("http://10.0.2.2:8085");
+        }
+        String savedToken = repo.getServerToken();
+        if (!savedToken.isEmpty()) {
+            lanTokenEt.setText(savedToken);
+        }
+
+        if (isEmulator()) {
+            emulatorBtn.setVisibility(View.VISIBLE);
+        }
 
         typeSp.setAdapter(new ArrayAdapter<>(requireContext(), android.R.layout.simple_spinner_dropdown_item,
                 new MovementType[]{MovementType.RECEIPT, MovementType.DISPATCH, MovementType.ADJUSTMENT}));
 
-        scanBtn.setOnClickListener(v -> refreshData());
+        scanBtn.setOnClickListener(v -> runSecurityAudit(true));
+        pairQrBtn.setOnClickListener(v -> startQrPairing());
+        toggleManualBtn.setOnClickListener(v -> manualSetupPanel.setVisibility(
+                manualSetupPanel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
         emulatorBtn.setOnClickListener(v -> lanUrlEt.setText("http://10.0.2.2:8085"));
 
-        connectBtn.setOnClickListener(v -> {
-            String url = lanUrlEt.getText().toString().trim();
-            lanRespTv.setText("Connecting to laptop server...");
-            repo.connectToServerAsync(url, (health, err) -> {
-                if (!isAdded()) return;
-                if (err != null) {
-                    lanRespTv.setText("Could not connect: " + err.getMessage());
-                } else {
-                    lanRespTv.setText("Online · Synced with " + repo.getServerUrl());
-                    notifyShellRefresh();
-                }
-            });
-        });
+        connectBtn.setOnClickListener(v -> connectAndSync(
+                lanUrlEt.getText().toString().trim(),
+                lanTokenEt.getText().toString().trim()
+        ));
 
         syncNowBtn.setOnClickListener(v -> {
             lanRespTv.setText("Syncing latest data...");
             repo.syncFromServerAsync((ok, err) -> {
                 if (!isAdded()) return;
                 if (err != null) {
-                    lanRespTv.setText("Server unreachable: " + err.getMessage());
+                    lanRespTv.setText("Sync failed: " + err.getMessage());
                 } else if (Boolean.TRUE.equals(ok)) {
-                    lanRespTv.setText("Online · Data up to date (" + repo.getServerUrl() + ")");
+                    lanRespTv.setText("Online · Data up to date");
                     notifyShellRefresh();
                 } else {
-                    lanRespTv.setText("Currently in Offline mode. Tap Connect & Sync first.");
+                    lanRespTv.setText("Currently offline. Pair with workstation first.");
                 }
             });
         });
@@ -116,7 +164,9 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
 
         pingBtn.setOnClickListener(v -> {
             lanRespTv.setText("Checking server connection...");
-            lanClient.get(lanUrlEt.getText().toString(), "/api/health", res -> {
+            String targetUrl = repo.isServerMode() ? repo.getServerUrl() : lanUrlEt.getText().toString().trim();
+            String token = lanTokenEt.getText().toString().trim().isEmpty() ? repo.getServerToken() : lanTokenEt.getText().toString().trim();
+            lanClient.get(targetUrl, token, "/api/health", res -> {
                 if (isAdded()) lanRespTv.setText(res);
             });
         });
@@ -132,7 +182,9 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
                 return;
             }
             lanRespTv.setText("Transmitting scan...");
-            lanClient.postScan(lanUrlEt.getText().toString(), p.id(), t.name(), qty, res -> {
+            String targetUrl = repo.isServerMode() ? repo.getServerUrl() : lanUrlEt.getText().toString().trim();
+            String token = lanTokenEt.getText().toString().trim().isEmpty() ? repo.getServerToken() : lanTokenEt.getText().toString().trim();
+            lanClient.postScan(targetUrl, token, p.id(), t.name(), qty, res -> {
                 if (!isAdded()) return;
                 lanRespTv.setText(res);
                 if (repo.isServerMode()) {
@@ -145,7 +197,68 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
             });
         });
 
-        refreshData();
+        runSecurityAudit(false);
+    }
+
+    private void connectAndSync(String url, String token) {
+        lanRespTv.setText("Authenticating & syncing...");
+        repo.connectToServerAsync(url, token, (health, err) -> {
+            if (!isAdded()) return;
+            if (err != null) {
+                lanRespTv.setText("Could not connect: " + err.getMessage());
+            } else {
+                manualSetupPanel.setVisibility(View.GONE);
+                lanRespTv.setText("Online · Paired & synced");
+                notifyShellRefresh();
+            }
+        });
+    }
+
+    private void startQrPairing() {
+        boolean hasCamera = requireContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
+        if (!hasCamera) {
+            manualSetupPanel.setVisibility(View.VISIBLE);
+            if (getView() != null) {
+                Snackbar.make(getView(), "No camera detected — enter pairing key in Manual Setup", Snackbar.LENGTH_SHORT).show();
+            }
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.CAMERA)
+                == PackageManager.PERMISSION_GRANTED) {
+            launchPairingQrScanner();
+        } else {
+            cameraPermLauncher.launch(Manifest.permission.CAMERA);
+        }
+    }
+
+    private void launchPairingQrScanner() {
+        ScanOptions options = new ScanOptions();
+        options.setPrompt("Point camera at QR code on workstation");
+        options.setBeepEnabled(true);
+        options.setOrientationLocked(false);
+        pairQrLauncher.launch(options);
+    }
+
+    private void handleScannedPairing(String raw) {
+        try {
+            JSONObject obj = new JSONObject(raw);
+            String url = obj.optString("u", "").trim();
+            String token = obj.optString("t", "").trim();
+            if (url.isEmpty() || token.isEmpty()) {
+                throw new IllegalArgumentException("Invalid workstation pairing QR");
+            }
+            lanUrlEt.setText(url);
+            lanTokenEt.setText(token);
+            connectAndSync(url, token);
+        } catch (Exception ex) {
+            lanRespTv.setText("QR error: " + ex.getMessage());
+        }
+    }
+
+    private static boolean isEmulator() {
+        String fp = Build.FINGERPRINT == null ? "" : Build.FINGERPRINT.toLowerCase(Locale.US);
+        String hw = Build.HARDWARE == null ? "" : Build.HARDWARE.toLowerCase(Locale.US);
+        return fp.contains("generic") || fp.contains("emulator") || hw.contains("ranchu") || hw.contains("goldfish");
     }
 
     private void notifyShellRefresh() {
@@ -159,15 +272,31 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
     private void updateServerModeBanner() {
         if (repo == null || modeStatusTv == null) return;
         boolean connected = repo.isServerMode();
-        modeStatusTv.setText(connected
-                ? "Mode: Synced with Laptop Server (" + repo.getServerUrl() + ")"
-                : "Mode: Standalone (Offline)");
         syncNowBtn.setEnabled(connected);
         disconnectBtn.setEnabled(connected);
+        if (!connected) {
+            modeStatusTv.setText("Status: Offline (Standalone)");
+            return;
+        }
+        modeStatusTv.setText("Status: Verifying pairing...");
+        repo.checkServerReachableAsync((ok, err) -> {
+            if (!isAdded() || modeStatusTv == null) return;
+            if (!repo.isServerMode()) {
+                modeStatusTv.setText("Status: Offline (Standalone)");
+            } else if (Boolean.TRUE.equals(ok)) {
+                modeStatusTv.setText("Status: Online · Authenticated workstation");
+            } else {
+                modeStatusTv.setText("Status: Offline · Pairing key required or server stopped");
+            }
+        });
     }
 
     @Override
     public void refreshData() {
+        runSecurityAudit(false);
+    }
+
+    private void runSecurityAudit(boolean showFeedback) {
         if (repo == null || alertsTv == null) return;
         updateServerModeBanner();
         products = repo.getAllProducts();
@@ -177,7 +306,10 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
 
         var integrity = repo.verifyLedgerIntegrity();
         var alerts = WarehouseSimulation.detectAnomalies(products, repo.getAllMovementsChronological(), integrity);
-        var sb = new StringBuilder(integrity.detail()).append("\n\n");
+        String checkedAt = LocalTime.now().format(TIME_FMT);
+        var sb = new StringBuilder("Last audited: ").append(checkedAt)
+                .append(" · ").append(alerts.size()).append(" alert(s)\n")
+                .append(integrity.detail()).append("\n\n");
         if (alerts.isEmpty()) {
             sb.append("No anomalies detected.");
         } else {
@@ -187,5 +319,10 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
             }
         }
         alertsTv.setText(sb.toString().trim());
+        if (showFeedback && getView() != null) {
+            String toast = (integrity.valid() ? "Audit passed" : "Audit warning")
+                    + " (" + checkedAt + ") · " + alerts.size() + " alert(s)";
+            Snackbar.make(getView(), toast, Snackbar.LENGTH_SHORT).show();
+        }
     }
 }
