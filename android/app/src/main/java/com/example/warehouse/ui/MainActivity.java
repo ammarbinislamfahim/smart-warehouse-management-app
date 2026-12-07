@@ -187,13 +187,13 @@ public class MainActivity extends AppCompatActivity {
 
     private void confirmResetDemo() {
         new AlertDialog.Builder(this)
-                .setTitle("Reset Demo Data?")
-                .setMessage("Restores all 3 warehouses, 4 suppliers, 15 SKUs, orders, and SHA-256 ledger to the initial demo dataset.")
+                .setTitle("Restore Sample Data?")
+                .setMessage("Restores sample warehouses, suppliers, products, orders, and stock history.")
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Reset", (d, w) -> {
+                .setPositiveButton("Restore", (d, w) -> {
                     repo.resetDemoData();
                     refreshAll();
-                    Snackbar.make(findViewById(R.id.fragment_container), "Demo dataset restored", Snackbar.LENGTH_SHORT).show();
+                    Snackbar.make(findViewById(R.id.fragment_container), "Sample data restored", Snackbar.LENGTH_SHORT).show();
                 })
                 .show();
     }

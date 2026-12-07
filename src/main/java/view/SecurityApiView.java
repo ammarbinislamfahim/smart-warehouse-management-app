@@ -24,14 +24,14 @@ public class SecurityApiView {
     private final ResponsiveSplitPane root;
 
     public final Button scanAnomaliesButton = new Button("Scan anomalies");
-    public final Button verifyLedgerButton = new Button("Verify SHA-256 chain");
+    public final Button verifyLedgerButton = new Button("Verify audit trail");
     public final TableView<AnomalyAlert> anomalyTable = new TableView<>();
     public final TableView<ApiLogEntry> apiLogTable = new TableView<>();
 
-    public final Label serverStatusTag = new Label("API Stopped");
-    public final Label serverUrlTag = new Label("http://127.0.0.1:8085");
-    public final CheckBox lanToggleCheck = new CheckBox("Allow LAN devices (0.0.0.0)");
-    public final Button toggleServerButton = new Button("Start REST API");
+    public final Label serverStatusTag = new Label("Sync Stopped");
+    public final Label serverUrlTag = new Label("Not listening");
+    public final CheckBox lanToggleCheck = new CheckBox("Allow LAN devices");
+    public final Button toggleServerButton = new Button("Start Scanner Sync");
     public final Button launchScannerButton = new Button("Launch Handheld Scanner");
 
     public SecurityApiView() {
@@ -58,20 +58,20 @@ public class SecurityApiView {
     }
 
     public void setServerState(boolean running, int port, boolean allowLan) {
-        serverStatusTag.setText(running ? (allowLan ? "REST API (LAN)" : "REST API Active") : "REST API Stopped");
+        serverStatusTag.setText(running ? (allowLan ? "Sync Active (LAN)" : "Sync Active") : "Sync Stopped");
         serverStatusTag.setStyle(running
                 ? "-fx-background-color: #ecfdf5; -fx-text-fill: #047857; -fx-border-color: #a7f3d0;"
                 : "-fx-background-color: #f1f5f9; -fx-text-fill: #475569;");
         serverUrlTag.setText(running
                 ? "http://" + (allowLan ? "<your-lan-ip>:" : "127.0.0.1:") + port
                 : "Not listening");
-        toggleServerButton.setText(running ? "Stop REST API" : "Start REST API");
+        toggleServerButton.setText(running ? "Stop Scanner Sync" : "Start Scanner Sync");
     }
 
     private VBox buildMainPane() {
-        var title = new Label("Statistical Anomaly & Fraud Radar");
+        var title = new Label("Anomaly & Fraud Radar");
         title.getStyleClass().add("section-title");
-        var sub = new Label("Detects Z-score dispatch spikes, negative margins, expired stock, and SHA-256 tampering");
+        var sub = new Label("Detects unusual dispatch spikes, negative margins, expired stock, and audit mismatches");
         sub.getStyleClass().add("section-subtitle");
         sub.setWrapText(true);
 
@@ -97,7 +97,7 @@ public class SecurityApiView {
         VBox.setVgrow(anomalyTable, Priority.ALWAYS);
         VBox.setVgrow(anomalyCard, Priority.ALWAYS);
 
-        var logTitle = new Label("Live Embedded HTTP REST Traffic");
+        var logTitle = new Label("Live Scanner Sync Activity");
         logTitle.getStyleClass().add("section-title");
         apiLogTable.getColumns().add(UiFormat.monoColumn("Time", 76, ApiLogEntry::time));
         apiLogTable.getColumns().add(UiFormat.monoColumn("Method", 68, ApiLogEntry::method));
@@ -106,7 +106,7 @@ public class SecurityApiView {
         apiLogTable.getColumns().add(UiFormat.textColumn("Result", 240, ApiLogEntry::detail));
         apiLogTable.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         apiLogTable.setPrefHeight(185);
-        apiLogTable.setPlaceholder(new Label("Start the REST API and use Handheld Scanner to see live HTTP traffic"));
+        apiLogTable.setPlaceholder(new Label("Start Scanner Sync and use Handheld Scanner to see live activity"));
 
         var logCard = new VBox(8, logTitle, apiLogTable);
         logCard.getStyleClass().add("card");
@@ -115,9 +115,9 @@ public class SecurityApiView {
     }
 
     private VBox buildApiControlCard() {
-        var title = new Label("Multi-Terminal HTTP Sync");
+        var title = new Label("Multi-Terminal Scanner Sync");
         title.getStyleClass().add("section-title");
-        var sub = new Label("Pure-Java REST server pushing remote barcode scans into MariaDB and JavaFX live");
+        var sub = new Label("Connect handheld terminals on your network for live inventory sync");
         sub.getStyleClass().add("section-subtitle");
         sub.setWrapText(true);
 

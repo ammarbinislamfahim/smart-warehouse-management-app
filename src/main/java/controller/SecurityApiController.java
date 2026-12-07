@@ -65,10 +65,10 @@ public class SecurityApiController {
             if (httpServer.isRunning()) {
                 httpServer.stop();
                 view.setServerState(false, -1, view.lanToggleCheck.isSelected());
-                statusCallback.accept("Embedded REST API stopped", false);
+                statusCallback.accept("Scanner sync stopped", false);
             } else {
                 startServer();
-                statusCallback.accept("Embedded REST API running on port " + httpServer.getPort(), false);
+                statusCallback.accept("Scanner sync running on port " + httpServer.getPort(), false);
             }
         });
         view.lanToggleCheck.setOnAction(e -> {
@@ -77,8 +77,8 @@ public class SecurityApiController {
                 startServer();
                 statusCallback.accept(
                         view.lanToggleCheck.isSelected()
-                                ? "REST API bound to LAN (0.0.0.0:" + httpServer.getPort() + ")"
-                                : "REST API bound to localhost (127.0.0.1:" + httpServer.getPort() + ")",
+                                ? "Scanner sync accepting LAN devices on port " + httpServer.getPort()
+                                : "Scanner sync restricted to local device on port " + httpServer.getPort(),
                         false);
             }
         });

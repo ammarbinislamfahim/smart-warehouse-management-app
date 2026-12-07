@@ -78,7 +78,7 @@ public class HandheldScannerWindow {
         responseBox.setEditable(false);
         responseBox.setWrapText(true);
         responseBox.setPrefRowCount(8);
-        responseBox.setText("Ready. Select a SKU and tap Transmit HTTP Scan to sync live with MariaDB and the 3D Digital Twin.");
+        responseBox.setText("Ready. Select a SKU and tap Transmit Scan to update live inventory.");
         responseBox.setStyle("-fx-font-family: 'JetBrains Mono', monospace; -fx-font-size: 11.5px;");
         VBox.setVgrow(responseBox, Priority.ALWAYS);
 

@@ -368,7 +368,7 @@ public class OverviewView {
 
         var ledHeading = new Label("Recent stock ledger");
         ledHeading.getStyleClass().add("section-title");
-        var ledSub = new Label("Latest SHA-256 verified warehouse movements");
+        var ledSub = new Label("Latest verified warehouse movements");
         ledSub.getStyleClass().add("section-subtitle");
 
         recentMovementsTable.getColumns().add(UiFormat.monoColumn("Time", 108,

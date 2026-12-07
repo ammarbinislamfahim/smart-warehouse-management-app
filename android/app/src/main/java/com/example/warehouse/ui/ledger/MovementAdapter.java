@@ -46,8 +46,7 @@ public class MovementAdapter extends RecyclerView.Adapter<MovementAdapter.VH> {
         h.sub.setText(String.format(Locale.US, "Ref: %s · By: %s · %s",
                 m.referenceNo().isEmpty() ? "-" : m.referenceNo(),
                 m.createdBy(), m.reason()));
-        h.hash.setText("SHA-256: " + m.shortHash() + "…  prev: "
-                + (m.prevHash() != null && m.prevHash().length() >= 8 ? m.prevHash().substring(0, 8) : "-"));
+        h.hash.setText("Audit ref: #" + m.shortHash());
     }
 
     @Override

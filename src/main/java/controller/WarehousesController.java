@@ -72,7 +72,7 @@ public class WarehousesController {
         productModel.transferWarehouse(product.id(), dest.id(), view.transferReasonField.getText(), "Operations");
         view.transferReasonField.clear();
         onDataChanged.run();
-        statusCallback.accept("Transferred " + product.id() + " to " + dest.id() + " and logged SHA-256 entry", false);
+        statusCallback.accept("Transferred " + product.id() + " to " + dest.id(), false);
     }
 
     public void startNewWarehouse() {

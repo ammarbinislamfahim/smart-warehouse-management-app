@@ -32,7 +32,6 @@ public class OverviewFragment extends Fragment implements RefreshableFragment {
     private TextView kpiValue;
     private TextView kpiAlerts;
     private TextView kpiOrders;
-    private TextView dbBadge;
     private TextView feedText;
     private StockChartsView chartsView;
 
@@ -49,7 +48,6 @@ public class OverviewFragment extends Fragment implements RefreshableFragment {
         kpiValue = view.findViewById(R.id.tv_kpi_value);
         kpiAlerts = view.findViewById(R.id.tv_kpi_alerts);
         kpiOrders = view.findViewById(R.id.tv_kpi_orders);
-        dbBadge = view.findViewById(R.id.tv_db_badge);
         feedText = view.findViewById(R.id.tv_overview_feed);
         chartsView = view.findViewById(R.id.stock_charts_view);
 
@@ -112,15 +110,12 @@ public class OverviewFragment extends Fragment implements RefreshableFragment {
         kpiValue.setText("Tk " + totalValue.setScale(0, RoundingMode.HALF_UP).toPlainString());
         kpiAlerts.setText(low + " / " + expired);
         kpiOrders.setText(String.valueOf(pendingOrders));
-        dbBadge.setText(integrity.valid()
-                ? "Local SQLite · SHA-256 Verified (" + integrity.totalChecked() + " entries)"
-                : "ALERT: " + integrity.detail());
         chartsView.setData(products, warehouses, unitsByWh);
 
         var sb = new StringBuilder();
         for (var m : recent) {
-            sb.append(String.format(Locale.US, "%-5s %-12s %+4d -> %-3d (%s)\n",
-                    m.productId(), m.type().name(), m.quantityDelta(), m.quantityAfter(), m.shortHash()));
+            sb.append(String.format(Locale.US, "%-5s %-12s %+4d -> %-3d\n",
+                    m.productId(), m.type().label(), m.quantityDelta(), m.quantityAfter()));
         }
         if (recent.isEmpty()) {
             sb.append("No movements recorded yet.");

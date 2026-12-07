@@ -21,6 +21,6 @@
         app:showAsAction="never" />
     <item
         android:id="@+id/action_reset_demo"
-        android:title="Reset Demo Data"
+        android:title="Restore Sample Data"
         app:showAsAction="never" />
 </menu>

@@ -319,9 +319,9 @@ public class AppFxController {
 
     public void reloadAll() {
         boolean connected = db.isConnected();
-        shell.setDbStatus(connected, db.modeLabel());
+        shell.setDbStatus(connected, connected ? "System online" : "System offline");
         if (!connected) {
-            shell.showStatus("Database offline. Start MariaDB/MySQL and click Refresh", true);
+            shell.showStatus("Storage unavailable. Click Refresh to retry.", true);
             return;
         }
         try {

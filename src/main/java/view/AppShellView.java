@@ -36,9 +36,9 @@ public class AppShellView {
         FORECAST("Forecast lab", "Monte Carlo demand simulation and supply crisis stress test"),
         INVENTORY("Inventory", "Manage SKUs, bin locations, expiry dates, and barcode labels"),
         ORDERS("Orders", "Inbound purchase orders and outbound dispatch fulfillment"),
-        LEDGER("Stock ledger", "SHA-256 hash-chained audit trail and stock adjustments"),
-        INTELLIGENCE("Smart ops", "ABC/EOQ analytics, DP restock knapsack, and 2-opt routing"),
-        SECURITY_API("Security & API", "Z-score anomaly radar, REST API server, and scanner sync"),
+        LEDGER("Stock ledger", "Verified stock audit trail and adjustments"),
+        INTELLIGENCE("Smart ops", "ABC/EOQ analytics, restock planning, and pick routing"),
+        SECURITY_API("Security & Sync", "Anomaly radar and handheld scanner sync"),
         SUPPLIERS("Suppliers", "Vendor directory, lead times, and supply contacts"),
         WAREHOUSES("Warehouses", "Storage hubs, managers, and capacity utilization");
 
@@ -184,7 +184,7 @@ public class AppShellView {
     }
 
     public void setDbConnected(boolean connected) {
-        setDbStatus(connected, connected ? "MySQL connected" : "Database offline");
+        setDbStatus(connected, connected ? "System online" : "System offline");
     }
 
     public void setDbStatus(boolean connected, String label) {
@@ -287,7 +287,7 @@ public class AppShellView {
 
         var brandTitle = new Label("Warehouse Management");
         brandTitle.getStyleClass().add("brand-title");
-        var brandSub = new Label("High-tech operations");
+        var brandSub = new Label("Operations & Supply Suite");
         brandSub.getStyleClass().add("brand-subtitle");
         var brandText = new VBox(2, brandTitle, brandSub);
 
@@ -307,7 +307,7 @@ public class AppShellView {
         );
         opsGroup.setPadding(new Insets(12, 12, 6, 12));
 
-        var techLabel = new Label("High-tech suite");
+        var techLabel = new Label("Analytics & Twin");
         techLabel.getStyleClass().add("nav-section-label");
         var techGroup = new VBox(3,
                 techLabel,
@@ -333,7 +333,7 @@ public class AppShellView {
         navScroll.getStyleClass().add("overview-scroll");
         VBox.setVgrow(navScroll, Priority.ALWAYS);
 
-        var envNote = new Label("BDT (Tk) · REST + JDBC");
+        var envNote = new Label("Currency: BDT (Tk)");
         envNote.getStyleClass().add("sidebar-footnote");
         var footer = new HBox(8, dbDot, dbStatusLabel);
         footer.setAlignment(Pos.CENTER_LEFT);
@@ -378,15 +378,13 @@ public class AppShellView {
         themeToggleButton.getStyleClass().add("btn-ghost");
         themeToggleButton.setMinWidth(Region.USE_PREF_SIZE);
         themeToggleButton.setOnAction(e -> toggleTheme());
-        viewportCycleButton.getStyleClass().add("btn-ghost");
-        viewportCycleButton.setMinWidth(Region.USE_PREF_SIZE);
         refreshButton.getStyleClass().add("btn-ghost");
         refreshButton.setMinWidth(Region.USE_PREF_SIZE);
         primaryActionButton.getStyleClass().add("btn-primary");
         primaryActionButton.setMinWidth(Region.USE_PREF_SIZE);
 
         var bar = new HBox(8, menuToggleButton, titles, UiFormat.spacer(),
-                copilotButton, themeToggleButton, viewportCycleButton, refreshButton, primaryActionButton);
+                copilotButton, themeToggleButton, refreshButton, primaryActionButton);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.setPadding(new Insets(12, 16, 12, 16));
         bar.getStyleClass().add("topbar");

@@ -60,15 +60,15 @@ public class MovementsController {
     private void verifyChainQuiet() {
         var report = movementModel.verifyLedgerIntegrity();
         view.setIntegrityStatus(report.valid(), report.valid()
-                ? "SHA-256 intact (" + report.totalChecked() + ")"
-                : "Tamper at #" + report.brokenAtId());
+                ? "Audit verified (" + report.totalChecked() + ")"
+                : "Audit warning at #" + report.brokenAtId());
     }
 
     private void verifyChain() {
         var report = movementModel.verifyLedgerIntegrity();
         view.setIntegrityStatus(report.valid(), report.valid()
-                ? "SHA-256 intact (" + report.totalChecked() + ")"
-                : "Tamper at #" + report.brokenAtId());
+                ? "Audit verified (" + report.totalChecked() + ")"
+                : "Audit warning at #" + report.brokenAtId());
         statusCallback.accept(report.detail(), !report.valid());
     }
 

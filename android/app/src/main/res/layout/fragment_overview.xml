@@ -10,22 +10,9 @@
         android:layout_height="wrap_content"
         android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/tv_db_badge"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="@color/wm_secondary_container"
-            android:paddingHorizontal="10dp"
-            android:paddingVertical="4dp"
-            android:text="Local SQLite Offline · Ready"
-            android:textColor="@color/wm_secondary"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-
         <GridLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="12dp"
             android:columnCount="2"
             android:useDefaultMargins="true">
 
@@ -107,7 +94,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginStart="6dp"
                 android:layout_weight="1"
-                android:text="Verify SHA-256" />
+                android:text="Audit Check" />
         </LinearLayout>
 
         <com.google.android.material.card.MaterialCardView

@@ -32,9 +32,9 @@ public class MovementsView {
     public final TextField searchField = new TextField();
     public final ComboBox<String> typeFilter = new ComboBox<>();
     public final Button resetFilterButton = new Button("Reset");
-    public final Button verifyChainButton = new Button("Verify SHA-256 chain");
+    public final Button verifyChainButton = new Button("Verify audit trail");
     public final Button exportButton = new Button("Export CSV");
-    public final Label integrityBadge = new Label("Chain status: unverified");
+    public final Label integrityBadge = new Label("Audit status: unverified");
 
     public final TableView<StockMovement> table = new TableView<>();
 
@@ -129,7 +129,7 @@ public class MovementsView {
                 m -> m.referenceNo().isEmpty() ? "-" : m.referenceNo()));
         table.getColumns().add(UiFormat.textColumn("Reason", 180, StockMovement::reason));
         table.getColumns().add(UiFormat.textColumn("Operator", 95, StockMovement::createdBy));
-        table.getColumns().add(UiFormat.monoColumn("SHA-256", 90, StockMovement::shortHash));
+        table.getColumns().add(UiFormat.monoColumn("Audit ID", 90, StockMovement::shortHash));
 
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY_FLEX_LAST_COLUMN);
         table.setPlaceholder(new Label("No stock movements found"));

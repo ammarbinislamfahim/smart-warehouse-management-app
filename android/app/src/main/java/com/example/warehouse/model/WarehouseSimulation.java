@@ -296,8 +296,8 @@ public final class WarehouseSimulation {
         if (lower.contains("verify") || lower.contains("sha") || lower.contains("tamper") || lower.contains("integrity")) {
             return new CopilotResponse(
                     CopilotIntent.VERIFY_INTEGRITY,
-                    "Verify SHA-256 stock ledger chain",
-                    "Walks every ledger entry in local SQLite and checks cryptographic hashes",
+                    "Verify stock audit trail",
+                    "Checks all stock ledger entries for consistency",
                     "LEDGER", null, null, null, null, null, Collections.emptyList()
             );
         }
