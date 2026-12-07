@@ -47,7 +47,7 @@ jobs:
             --main-jar "$MAIN_JAR" \
             --main-class DesktopLauncher \
             --icon src/main/resources/icon.png \
-            --java-options "--enable-native-access=javafx.graphics" \
+            --java-options "--enable-native-access=ALL-UNNAMED" \
             --java-options "--sun-misc-unsafe-memory-access=allow" \
             --dest dist-app
           tar -czf dist/WarehouseManagement-Linux-x64.tar.gz -C dist-app WarehouseManagement
@@ -63,7 +63,7 @@ jobs:
             --icon src/main/resources/icon.png \
             --linux-shortcut \
             --linux-menu-group "Office" \
-            --java-options "--enable-native-access=javafx.graphics" \
+            --java-options "--enable-native-access=ALL-UNNAMED" \
             --java-options "--sun-misc-unsafe-memory-access=allow" \
             --dest dist-deb
           cp dist-deb/*.deb dist/WarehouseManagement-Linux-x64.deb
@@ -103,7 +103,7 @@ jobs:
             --input jpackage-input `
             --main-jar $mainJar `
             --main-class DesktopLauncher `
-            --java-options "--enable-native-access=javafx.graphics" `
+            --java-options "--enable-native-access=ALL-UNNAMED" `
             --java-options "--sun-misc-unsafe-memory-access=allow" `
             --dest dist-app
           Compress-Archive -Path dist-app/WarehouseManagement -DestinationPath dist/WarehouseManagement-Windows-x64.zip -Force
@@ -117,7 +117,7 @@ jobs:
               --main-jar $mainJar `
               --main-class DesktopLauncher `
               --win-dir-chooser --win-menu --win-shortcut `
-              --java-options "--enable-native-access=javafx.graphics" `
+              --java-options "--enable-native-access=ALL-UNNAMED" `
               --java-options "--sun-misc-unsafe-memory-access=allow" `
               --dest dist-msi
             if ($LASTEXITCODE -eq 0) {
@@ -167,7 +167,7 @@ jobs:
             --input jpackage-input \
             --main-jar "$MAIN_JAR" \
             --main-class DesktopLauncher \
-            --java-options "--enable-native-access=javafx.graphics" \
+            --java-options "--enable-native-access=ALL-UNNAMED" \
             --java-options "--sun-misc-unsafe-memory-access=allow" \
             --dest dist-dmg
           cp dist-dmg/*.dmg dist/WarehouseManagement-macOS.dmg
@@ -189,8 +189,11 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Ensure Android SDK 35 platforms & build-tools
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
