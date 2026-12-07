@@ -1,0 +1,237 @@
+name: Cross-Platform Release Builds
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag name (e.g. v1.0.0)'
+        required: false
+        default: 'v1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Install jpackage Linux tools
+        run: sudo apt-get update && sudo apt-get install -y fakeroot binutils dpkg
+
+      - name: Build JAR & stage dependencies
+        run: mvn -B package -DskipTests
+
+      - name: Package Linux .deb and .tar.gz
+        run: |
+          mkdir -p jpackage-input dist
+          cp target/warehouse-management-*.jar jpackage-input/
+          cp -r target/app-libs/libs jpackage-input/
+          MAIN_JAR=$(basename target/warehouse-management-*.jar)
+
+          jpackage --type app-image \
+            --name "WarehouseManagement" \
+            --app-version "1.0.0" \
+            --input jpackage-input \
+            --main-jar "$MAIN_JAR" \
+            --main-class DesktopLauncher \
+            --icon src/main/resources/icon.png \
+            --java-options "--enable-native-access=javafx.graphics" \
+            --java-options "--sun-misc-unsafe-memory-access=allow" \
+            --dest dist-app
+          tar -czf dist/WarehouseManagement-Linux-x64.tar.gz -C dist-app WarehouseManagement
+
+          jpackage --type deb \
+            --name "warehouse-management" \
+            --app-version "1.0.0" \
+            --vendor "Warehouse Management" \
+            --description "Enterprise Warehouse Management System" \
+            --input jpackage-input \
+            --main-jar "$MAIN_JAR" \
+            --main-class DesktopLauncher \
+            --icon src/main/resources/icon.png \
+            --linux-shortcut \
+            --linux-menu-group "Office" \
+            --java-options "--enable-native-access=javafx.graphics" \
+            --java-options "--sun-misc-unsafe-memory-access=allow" \
+            --dest dist-deb
+          cp dist-deb/*.deb dist/WarehouseManagement-Linux-x64.deb
+
+      - name: Upload Linux release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-linux
+          path: dist/*
+
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Build JAR & stage dependencies
+        run: mvn -B package -DskipTests
+
+      - name: Package Windows portable zip (and MSI if WiX is present)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path jpackage-input, dist, dist-app, dist-msi | Out-Null
+          Copy-Item target/warehouse-management-*.jar jpackage-input/
+          Copy-Item -Recurse target/app-libs/libs jpackage-input/
+          $mainJar = (Get-ChildItem target/warehouse-management-*.jar | Select-Object -First 1).Name
+
+          jpackage --type app-image `
+            --name "WarehouseManagement" `
+            --app-version "1.0.0" `
+            --input jpackage-input `
+            --main-jar $mainJar `
+            --main-class DesktopLauncher `
+            --java-options "--enable-native-access=javafx.graphics" `
+            --java-options "--sun-misc-unsafe-memory-access=allow" `
+            --dest dist-app
+          Compress-Archive -Path dist-app/WarehouseManagement -DestinationPath dist/WarehouseManagement-Windows-x64.zip -Force
+
+          try {
+            jpackage --type msi `
+              --name "WarehouseManagement" `
+              --app-version "1.0.0" `
+              --vendor "Warehouse Management" `
+              --input jpackage-input `
+              --main-jar $mainJar `
+              --main-class DesktopLauncher `
+              --win-dir-chooser --win-menu --win-shortcut `
+              --java-options "--enable-native-access=javafx.graphics" `
+              --java-options "--sun-misc-unsafe-memory-access=allow" `
+              --dest dist-msi
+            if ($LASTEXITCODE -eq 0) {
+              $msi = Get-ChildItem dist-msi/*.msi | Select-Object -First 1
+              if ($msi) { Copy-Item $msi.FullName dist/WarehouseManagement-Windows-x64.msi }
+            } else {
+              Write-Host "MSI packaging exited with code $LASTEXITCODE; continuing with portable zip."
+              $global:LASTEXITCODE = 0
+            }
+          } catch {
+            Write-Host "MSI packaging skipped: $_"
+            $global:LASTEXITCODE = 0
+          }
+
+      - name: Upload Windows release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: dist/*
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Build JAR & stage dependencies
+        run: mvn -B package -DskipTests
+
+      - name: Package macOS .dmg
+        run: |
+          mkdir -p jpackage-input dist dist-dmg
+          cp target/warehouse-management-*.jar jpackage-input/
+          cp -r target/app-libs/libs jpackage-input/
+          MAIN_JAR=$(basename target/warehouse-management-*.jar)
+
+          jpackage --type dmg \
+            --name "WarehouseManagement" \
+            --app-version "1.0.0" \
+            --vendor "Warehouse Management" \
+            --input jpackage-input \
+            --main-jar "$MAIN_JAR" \
+            --main-class DesktopLauncher \
+            --java-options "--enable-native-access=javafx.graphics" \
+            --java-options "--sun-misc-unsafe-memory-access=allow" \
+            --dest dist-dmg
+          cp dist-dmg/*.dmg dist/WarehouseManagement-macOS.dmg
+
+      - name: Upload macOS release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: dist/*
+
+  build-android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.10.2
+
+      - name: Generate signing keystore & build signed Release APK
+        run: |
+          KEYSTORE_PASS=$(openssl rand -hex 16)
+          export ANDROID_KEYSTORE_PATH="${{ github.workspace }}/release.keystore"
+          export ANDROID_KEYSTORE_PASS="$KEYSTORE_PASS"
+          export ANDROID_KEY_ALIAS="warehouse"
+          export ANDROID_KEY_PASS="$KEYSTORE_PASS"
+          keytool -genkeypair -v -keystore "$ANDROID_KEYSTORE_PATH" \
+            -alias "$ANDROID_KEY_ALIAS" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "$ANDROID_KEYSTORE_PASS" -keypass "$ANDROID_KEY_PASS" \
+            -dname "CN=Warehouse Management, OU=Engineering, O=Warehouse, L=Dhaka, S=Dhaka, C=BD"
+          gradle -p android --no-daemon testDebugUnitTest assembleRelease
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk dist/WarehouseManagement-Android.apk
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-android
+          path: dist/WarehouseManagement-Android.apk
+
+  publish-release:
+    needs: [build-linux, build-windows, build-macos, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish GitHub Release with all 4 platforms
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
+          name: Warehouse Management ${{ github.event_name == 'workflow_dispatch' && inputs.tag_name || github.ref_name }}
+          generate_release_notes: true
+          files: artifacts/*

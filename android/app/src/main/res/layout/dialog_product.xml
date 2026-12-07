@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <EditText android:id="@+id/et_p_id" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="SKU ID (e.g. P016)" />
+        <EditText android:id="@+id/et_p_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Product Name" />
+        <EditText android:id="@+id/et_p_cat" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Category" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Supplier" android:textSize="12sp" />
+        <Spinner android:id="@+id/sp_p_sup" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="6dp" android:text="Warehouse" android:textSize="12sp" />
+        <Spinner android:id="@+id/sp_p_wh" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <EditText android:id="@+id/et_p_bin" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Bin Location (e.g. A-02-04)" />
+        <EditText android:id="@+id/et_p_make" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Making Date (YYYY-MM-DD)" />
+        <EditText android:id="@+id/et_p_exp" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Expiry Date (YYYY-MM-DD)" />
+        <EditText android:id="@+id/et_p_cost" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Cost Price (Tk)" android:inputType="numberDecimal" />
+        <EditText android:id="@+id/et_p_price" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Unit Price (Tk)" android:inputType="numberDecimal" />
+        <EditText android:id="@+id/et_p_qty" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Quantity" android:inputType="number" />
+        <EditText android:id="@+id/et_p_reorder" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Reorder Level" android:inputType="number" />
+        <EditText android:id="@+id/et_p_unit" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Unit (e.g. bottle, kg, pcs)" />
+    </LinearLayout>
+</ScrollView>

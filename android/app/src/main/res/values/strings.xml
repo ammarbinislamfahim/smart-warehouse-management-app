@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Warehouse Management</string>
+    <string name="nav_overview">Overview</string>
+    <string name="nav_twin">Floor Twin</string>
+    <string name="nav_inventory">Inventory</string>
+    <string name="nav_orders">Orders</string>
+    <string name="nav_ledger">Stock Ledger</string>
+    <string name="nav_smart_ops">Smart Ops</string>
+    <string name="nav_forecast">Forecast Lab</string>
+    <string name="nav_security">Security &amp; Sync</string>
+    <string name="nav_partners">Suppliers &amp; Hubs</string>
+</resources>

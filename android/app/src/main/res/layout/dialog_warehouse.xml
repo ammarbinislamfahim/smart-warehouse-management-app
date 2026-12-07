@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
+        <EditText android:id="@+id/et_w_id" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Warehouse ID (e.g. WH-SYL)" />
+        <EditText android:id="@+id/et_w_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Warehouse Name" />
+        <EditText android:id="@+id/et_w_addr" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Address" />
+        <EditText android:id="@+id/et_w_mgr" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Manager Name" />
+        <EditText android:id="@+id/et_w_cap" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Capacity (units)" android:inputType="number" android:text="2000" />
+        <com.google.android.material.materialswitch.MaterialSwitch android:id="@+id/sw_w_active" android:layout_width="match_parent" android:layout_height="wrap_content" android:checked="true" android:text="Active Hub" />
+    </LinearLayout>
+</ScrollView>

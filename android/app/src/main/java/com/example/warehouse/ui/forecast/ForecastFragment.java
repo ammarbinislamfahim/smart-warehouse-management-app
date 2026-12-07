@@ -1,0 +1,104 @@
+package com.example.warehouse.ui.forecast;
+
+import android.os.Bundle;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.ArrayAdapter;
+import android.widget.Spinner;
+import android.widget.TextView;
+
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.fragment.app.Fragment;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+
+import com.example.warehouse.R;
+import com.example.warehouse.data.WarehouseRepository;
+import com.example.warehouse.model.Product;
+import com.example.warehouse.model.Supplier;
+import com.example.warehouse.model.WarehouseSimulation;
+import com.example.warehouse.ui.RefreshableFragment;
+import com.google.android.material.button.MaterialButton;
+import com.google.android.material.slider.Slider;
+
+/**
+ * Forecast Lab fragment running 500-trial Monte Carlo stochastic demand & supply shock simulations.
+ */
+public class ForecastFragment extends Fragment implements RefreshableFragment {
+    private WarehouseRepository repo;
+    private Spinner skuSp;
+    private Slider surgeSlider;
+    private Slider delaySlider;
+    private TextView surgeLbl;
+    private TextView delayLbl;
+    private TextView summaryTv;
+    private ForecastFanChartView fanChart;
+    private List<Product> products = new ArrayList<>();
+
+    @Nullable
+    @Override
+    public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
+        return inflater.inflate(R.layout.fragment_forecast, container, false);
+    }
+
+    @Override
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        repo = new WarehouseRepository(requireContext());
+        skuSp = view.findViewById(R.id.sp_fc_sku);
+        surgeSlider = view.findViewById(R.id.sl_fc_surge);
+        delaySlider = view.findViewById(R.id.sl_fc_delay);
+        surgeLbl = view.findViewById(R.id.tv_fc_surge_lbl);
+        delayLbl = view.findViewById(R.id.tv_fc_delay_lbl);
+        summaryTv = view.findViewById(R.id.tv_fc_summary);
+        fanChart = view.findViewById(R.id.fc_fan_chart);
+        MaterialButton runBtn = view.findViewById(R.id.btn_run_forecast);
+
+        surgeSlider.addOnChangeListener((s, v, fromUser) -> surgeLbl.setText(String.format(Locale.US, "Demand Surge: +%.0f%%", v)));
+        delaySlider.addOnChangeListener((s, v, fromUser) -> delayLbl.setText(String.format(Locale.US, "Supplier Delay: +%.0f days", v)));
+        runBtn.setOnClickListener(v -> runSimulation());
+
+        refreshData();
+    }
+
+    @Override
+    public void refreshData() {
+        if (repo == null) return;
+        products = repo.getAllProducts();
+        var labels = new ArrayList<String>();
+        for (var p : products) labels.add(p.id() + " · " + p.name() + " (" + p.quantity() + ")");
+        skuSp.setAdapter(new ArrayAdapter<>(requireContext(), android.R.layout.simple_spinner_dropdown_item, labels));
+        runSimulation();
+    }
+
+    private void runSimulation() {
+        if (products.isEmpty()) return;
+        Product p = products.get(Math.max(0, skuSp.getSelectedItemPosition()));
+        var supMap = new HashMap<String, Supplier>();
+        for (var s : repo.getAllSuppliers()) supMap.put(s.id(), s);
+        int leadDays = (p.supplierId() != null && supMap.containsKey(p.supplierId()))
+                ? supMap.get(p.supplierId()).leadTimeDays() : 5;
+
+        var res = WarehouseSimulation.simulateForecast(
+                p,
+                repo.getAllMovementsChronological(),
+                leadDays,
+                surgeSlider.getValue() / 100.0,
+                Math.round(delaySlider.getValue()),
+                21,
+                500,
+                2026L
+        );
+
+        summaryTv.setText(String.format(Locale.US,
+                "SKU: %s (%s)\nEffective Lead: %d days · Avg Demand: %.1f/day\nStockout Risk: %.1f%% · Median Day-21: %d units\nRevenue at Risk: Tk %s",
+                p.id(), p.name(), res.effectiveLeadDays(), res.avgDailyDemand(),
+                res.stockoutProbabilityPct(), res.medianStockAtHorizon(),
+                res.revenueAtRiskTk().toPlainString()));
+        fanChart.setBands(res.bands());
+    }
+}

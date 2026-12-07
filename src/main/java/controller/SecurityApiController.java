@@ -1,0 +1,112 @@
+package controller;
+
+import java.util.function.BiConsumer;
+
+import javafx.application.Platform;
+import model.Database;
+import model.OrderModel;
+import model.ProductModel;
+import model.StockMovementModel;
+import model.WarehouseHttpServer;
+import model.WarehouseSimulation;
+import view.HandheldScannerWindow;
+import view.SecurityApiView;
+
+/**
+ * Controller for Z-score anomaly detection, SHA-256 verification, and the embedded REST API server.
+ */
+public class SecurityApiController {
+    private final ProductModel productModel;
+    private final StockMovementModel movementModel;
+    private final SecurityApiView view;
+    private final BiConsumer<String, Boolean> statusCallback;
+    private final Runnable onDataChanged;
+    private final WarehouseHttpServer httpServer;
+
+    public SecurityApiController(
+            Database db,
+            ProductModel productModel,
+            OrderModel orderModel,
+            StockMovementModel movementModel,
+            SecurityApiView view,
+            BiConsumer<String, Boolean> statusCallback,
+            Runnable onDataChanged
+    ) {
+        this.productModel = productModel;
+        this.movementModel = movementModel;
+        this.view = view;
+        this.statusCallback = statusCallback;
+        this.onDataChanged = onDataChanged;
+
+        this.httpServer = new WarehouseHttpServer(
+                db,
+                productModel,
+                orderModel,
+                movementModel,
+                entry -> Platform.runLater(() -> view.appendApiLog(entry)),
+                () -> Platform.runLater(onDataChanged)
+        );
+
+        wireEvents();
+        startServer();
+    }
+
+    private void wireEvents() {
+        view.scanAnomaliesButton.setOnAction(e -> {
+            reload();
+            statusCallback.accept("Completed statistical anomaly & fraud scan", false);
+        });
+        view.verifyLedgerButton.setOnAction(e -> {
+            var report = movementModel.verifyLedgerIntegrity();
+            reload();
+            statusCallback.accept(report.detail(), !report.valid());
+        });
+        view.toggleServerButton.setOnAction(e -> {
+            if (httpServer.isRunning()) {
+                httpServer.stop();
+                view.setServerState(false, -1, view.lanToggleCheck.isSelected());
+                statusCallback.accept("Embedded REST API stopped", false);
+            } else {
+                startServer();
+                statusCallback.accept("Embedded REST API running on port " + httpServer.getPort(), false);
+            }
+        });
+        view.lanToggleCheck.setOnAction(e -> {
+            if (httpServer.isRunning()) {
+                httpServer.stop();
+                startServer();
+                statusCallback.accept(
+                        view.lanToggleCheck.isSelected()
+                                ? "REST API bound to LAN (0.0.0.0:" + httpServer.getPort() + ")"
+                                : "REST API bound to localhost (127.0.0.1:" + httpServer.getPort() + ")",
+                        false);
+            }
+        });
+        view.launchScannerButton.setOnAction(e -> openScannerWindow());
+    }
+
+    public void startServer() {
+        boolean allowLan = view.lanToggleCheck.isSelected();
+        int port = httpServer.start(8085, allowLan);
+        view.setServerState(true, port, allowLan);
+    }
+
+    public void openScannerWindow() {
+        if (!httpServer.isRunning()) {
+            startServer();
+        }
+        new HandheldScannerWindow(httpServer.getPort(), productModel.getAll()).show();
+    }
+
+    public void reload() {
+        var products = productModel.getAll();
+        var movements = movementModel.getAllChronological();
+        var integrity = movementModel.verifyLedgerIntegrity();
+        var alerts = WarehouseSimulation.detectAnomalies(products, movements, integrity);
+        view.showAnomalies(alerts);
+    }
+
+    public void shutdown() {
+        httpServer.stop();
+    }
+}

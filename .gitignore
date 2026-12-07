@@ -1,0 +1,33 @@
+# Maven / Java
+target/
+*.class
+*.log
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# Gradle / Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.keystore
+!android/gradle/wrapper/gradle-wrapper.jar
+
+# IDEs & OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*~
+warehouse-management.desktop
+
+# Local runtime DB & scratch
+.superpowers/
+*.mv.db
+*.trace.db
+*.db

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="wm_primary">#1D4ED8</color>
+    <color name="wm_on_primary">#FFFFFF</color>
+    <color name="wm_primary_container">#DBEAFE</color>
+    <color name="wm_on_primary_container">#1E3A8A</color>
+    <color name="wm_secondary">#0F766E</color>
+    <color name="wm_on_secondary">#FFFFFF</color>
+    <color name="wm_secondary_container">#CCFBF1</color>
+    <color name="wm_surface">#F8FAFC</color>
+    <color name="wm_surface_card">#FFFFFF</color>
+    <color name="wm_on_surface">#0F172A</color>
+    <color name="wm_on_surface_muted">#475569</color>
+    <color name="wm_outline">#CBD5E1</color>
+
+    <color name="wm_success">#047857</color>
+    <color name="wm_success_bg">#ECFDF5</color>
+    <color name="wm_warn">#B45309</color>
+    <color name="wm_warn_bg">#FFFBEB</color>
+    <color name="wm_danger">#B91C1C</color>
+    <color name="wm_danger_bg">#FEF2F2</color>
+
+    <color name="ic_launcher_bg">#1E3A8A</color>
+</resources>

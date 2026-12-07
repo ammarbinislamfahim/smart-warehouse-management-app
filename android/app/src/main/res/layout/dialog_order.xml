@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="16dp">
+
+        <EditText android:id="@+id/et_o_id" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Order ID (e.g. PO-2026-105)" />
+        <Spinner android:id="@+id/sp_o_type" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" />
+        <EditText android:id="@+id/et_o_partner" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Supplier / Customer Name" />
+        <Spinner android:id="@+id/sp_o_wh" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp" />
+        <EditText android:id="@+id/et_o_notes" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Notes" />
+
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="10dp" android:text="Add Line Item" android:textStyle="bold" />
+        <Spinner android:id="@+id/sp_o_sku" android:layout_width="match_parent" android:layout_height="wrap_content" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+            <EditText android:id="@+id/et_o_qty" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:hint="Qty" android:inputType="number" android:text="10" />
+            <com.google.android.material.button.MaterialButton android:id="@+id/btn_o_add_line" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginStart="8dp" android:text="+ Add Line" />
+        </LinearLayout>
+
+        <TextView android:id="@+id/tv_o_lines" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:fontFamily="monospace" android:text="No line items added yet." android:textSize="12sp" />
+    </LinearLayout>
+</ScrollView>

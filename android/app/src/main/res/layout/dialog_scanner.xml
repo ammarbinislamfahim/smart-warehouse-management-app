@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:padding="16dp">
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btn_scanner_camera"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Scan Barcode / QR with Camera" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:text="SKU Code (or select)"
+        android:textSize="12sp" />
+
+    <AutoCompleteTextView
+        android:id="@+id/act_scan_sku"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="e.g. P011"
+        android:inputType="textCapCharacters" />
+
+    <TextView
+        android:id="@+id/tv_scan_preview"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:textColor="@color/wm_primary"
+        android:textSize="12sp" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Operation"
+        android:textSize="12sp" />
+
+    <Spinner
+        android:id="@+id/sp_scan_type"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content" />
+
+    <EditText
+        android:id="@+id/et_scan_qty"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Quantity"
+        android:inputType="numberSigned"
+        android:text="5" />
+
+    <EditText
+        android:id="@+id/et_scan_ref"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:hint="Reference (e.g. SCAN-MOBILE-01)"
+        android:text="SCAN-MOBILE-01" />
+</LinearLayout>

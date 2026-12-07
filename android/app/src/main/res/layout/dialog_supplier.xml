@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="wrap_content">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp">
+        <EditText android:id="@+id/et_s_id" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Supplier ID (e.g. SUP-05)" />
+        <EditText android:id="@+id/et_s_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Company Name" />
+        <EditText android:id="@+id/et_s_contact" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Contact Person" />
+        <EditText android:id="@+id/et_s_email" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Email" android:inputType="textEmailAddress" />
+        <EditText android:id="@+id/et_s_phone" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Phone" android:inputType="phone" />
+        <EditText android:id="@+id/et_s_addr" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Address" />
+        <EditText android:id="@+id/et_s_lead" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Lead Time (days)" android:inputType="number" android:text="5" />
+        <EditText android:id="@+id/et_s_notes" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Notes" />
+    </LinearLayout>
+</ScrollView>
