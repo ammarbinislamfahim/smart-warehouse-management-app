@@ -57,11 +57,13 @@ public final class SupplierDialog {
                                 Integer.parseInt(leadEt.getText().toString().trim()),
                                 notesEt.getText().toString()
                         );
-                        if (existing == null && repo.supplierExists(s.id())) {
-                            throw new IllegalArgumentException("Supplier ID '" + s.id() + "' already exists");
-                        }
-                        repo.saveSupplier(s);
-                        onSaved.run();
+                        repo.saveSupplierAsync(s, existing == null, (res, err) -> {
+                            if (err != null) {
+                                onError.accept(err.getMessage());
+                            } else {
+                                onSaved.run();
+                            }
+                        });
                     } catch (Exception ex) {
                         onError.accept(ex.getMessage());
                     }

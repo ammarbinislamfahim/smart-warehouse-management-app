@@ -12,6 +12,10 @@
         android:title="Toggle Dark/Light"
         app:showAsAction="ifRoom" />
     <item
+        android:id="@+id/action_sync_server"
+        android:title="Sync with Laptop"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_export_products"
         android:title="Export Inventory CSV"
         app:showAsAction="never" />

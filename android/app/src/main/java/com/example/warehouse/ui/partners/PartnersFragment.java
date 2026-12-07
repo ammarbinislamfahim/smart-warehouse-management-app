@@ -132,10 +132,11 @@ public class PartnersFragment extends Fragment implements RefreshableFragment {
                         used, wh.capacity(), wh.active() ? "Active" : "Inactive"));
                 h.editBtn.setOnClickListener(v -> WarehouseDialog.show(requireContext(), repo, wh,
                         PartnersFragment.this::notifySaved, PartnersFragment.this::notifyError));
-                h.delBtn.setOnClickListener(v -> {
-                    repo.deleteWarehouse(wh.id());
-                    notifySaved();
-                });
+                h.delBtn.setOnClickListener(v -> repo.deleteWarehouseAsync(wh.id(), (res, err) -> {
+                    if (!isAdded()) return;
+                    if (err != null) notifyError(err.getMessage());
+                    else notifySaved();
+                }));
             } else {
                 Supplier s = suppliers.get(position);
                 h.title.setText(s.id() + " · " + s.name());
@@ -144,10 +145,11 @@ public class PartnersFragment extends Fragment implements RefreshableFragment {
                         s.leadTimeDays(), s.notes()));
                 h.editBtn.setOnClickListener(v -> SupplierDialog.show(requireContext(), repo, s,
                         PartnersFragment.this::notifySaved, PartnersFragment.this::notifyError));
-                h.delBtn.setOnClickListener(v -> {
-                    repo.deleteSupplier(s.id());
-                    notifySaved();
-                });
+                h.delBtn.setOnClickListener(v -> repo.deleteSupplierAsync(s.id(), (res, err) -> {
+                    if (!isAdded()) return;
+                    if (err != null) notifyError(err.getMessage());
+                    else notifySaved();
+                }));
             }
         }
 

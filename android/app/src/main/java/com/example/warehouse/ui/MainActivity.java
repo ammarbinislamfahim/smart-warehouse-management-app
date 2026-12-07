@@ -144,6 +144,19 @@ public class MainActivity extends AppCompatActivity {
                 syncSectionChrome(NavSection.OVERVIEW);
             }
         }
+        updateConnectionSubtitle();
+        if (repo.isServerMode()) {
+            syncWithServer(false);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updateConnectionSubtitle();
+        if (repo != null && repo.isServerMode()) {
+            syncWithServer(false);
+        }
     }
 
     @Override
@@ -156,6 +169,15 @@ public class MainActivity extends AppCompatActivity {
         int id = item.getItemId();
         if (id == R.id.action_copilot) {
             openCopilot();
+            return true;
+        } else if (id == R.id.action_sync_server) {
+            if (repo.isServerMode()) {
+                syncWithServer(true);
+            } else {
+                navigateToSection(NavSection.SECURITY_API, null);
+                Snackbar.make(findViewById(R.id.fragment_container),
+                        "Enter laptop server URL and tap Connect & Sync", Snackbar.LENGTH_SHORT).show();
+            }
             return true;
         } else if (id == R.id.action_theme) {
             toggleTheme();
@@ -186,6 +208,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void confirmResetDemo() {
+        if (repo.isServerMode()) {
+            new AlertDialog.Builder(this)
+                    .setTitle("Connected to Laptop Server")
+                    .setMessage("Switch to Standalone Mode in Security & Sync first, or reset sample data from the laptop desktop app.")
+                    .setPositiveButton("OK", null)
+                    .show();
+            return;
+        }
         new AlertDialog.Builder(this)
                 .setTitle("Restore Sample Data?")
                 .setMessage("Restores sample warehouses, suppliers, products, orders, and stock history.")
@@ -267,11 +297,40 @@ public class MainActivity extends AppCompatActivity {
         return s;
     }
 
-    public void refreshAll() {
+    private void syncWithServer(boolean showToast) {
+        repo.syncFromServerAsync((ok, err) -> {
+            if (isFinishing() || isDestroyed()) return;
+            updateConnectionSubtitle();
+            if (err != null) {
+                if (showToast) {
+                    Snackbar.make(findViewById(R.id.fragment_container),
+                            "Sync failed: " + err.getMessage(), Snackbar.LENGTH_LONG).show();
+                }
+            } else if (Boolean.TRUE.equals(ok)) {
+                refreshLocalViews();
+                if (showToast) {
+                    Snackbar.make(findViewById(R.id.fragment_container),
+                            "Synced with laptop server", Snackbar.LENGTH_SHORT).show();
+                }
+            }
+        });
+    }
+
+    private void updateConnectionSubtitle() {
+        if (toolbar == null || repo == null) return;
+        toolbar.setSubtitle(repo.isServerMode() ? "Synced · " + repo.getServerUrl() : null);
+    }
+
+    private void refreshLocalViews() {
         Fragment current = getSupportFragmentManager().findFragmentById(R.id.fragment_container);
         if (current instanceof RefreshableFragment rf) {
             rf.refreshData();
         }
+    }
+
+    public void refreshAll() {
+        updateConnectionSubtitle();
+        refreshLocalViews();
     }
 
     private Fragment createFragment(NavSection section) {

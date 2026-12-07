@@ -9,7 +9,13 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 
+import com.example.warehouse.model.Order;
+import com.example.warehouse.model.OrderItem;
+import com.example.warehouse.model.Product;
+import com.example.warehouse.model.StockMovement;
 import com.example.warehouse.model.StockMovement.MovementType;
+import com.example.warehouse.model.Supplier;
+import com.example.warehouse.model.WarehouseLocation;
 
 /**
  * Local SQLite schema manager and deterministic demo dataset seeder for standalone Android operation.
@@ -136,6 +142,76 @@ public class WarehouseDbHelper extends SQLiteOpenHelper {
         db.delete("suppliers", null, null);
         db.delete("warehouses", null, null);
         seedDemoRecords(db);
+    }
+
+    /**
+     * Atomically replaces local cached tables with a full snapshot from the laptop server.
+     */
+    public void replaceAllFromSnapshot(RemoteWarehouseClient.Snapshot snap) {
+        if (snap == null) return;
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        try {
+            db.delete("warehouse_order_items", null, null);
+            db.delete("warehouse_orders", null, null);
+            db.delete("stock_movements", null, null);
+            db.delete("products", null, null);
+            db.delete("suppliers", null, null);
+            db.delete("warehouses", null, null);
+
+            for (WarehouseLocation w : snap.warehouses()) {
+                insertWh(db, w.id(), w.name(), w.address(), w.managerName(), w.capacity(), w.active());
+            }
+            for (Supplier s : snap.suppliers()) {
+                insertSup(db, s.id(), s.name(), s.contactName(), s.email(), s.phone(), s.address(), s.leadTimeDays(), s.notes());
+            }
+            for (Product p : snap.products()) {
+                ContentValues cv = new ContentValues();
+                cv.put("id", p.id());
+                cv.put("name", p.name());
+                cv.put("category", p.category());
+                if (p.supplierId() == null) cv.putNull("supplier_id"); else cv.put("supplier_id", p.supplierId());
+                if (p.warehouseId() == null) cv.putNull("warehouse_id"); else cv.put("warehouse_id", p.warehouseId());
+                cv.put("bin_location", p.binLocation());
+                cv.put("making_date", p.makingDate().toString());
+                cv.put("expiry_date", p.expiryDate().toString());
+                cv.put("cost_price", p.costPrice().toPlainString());
+                cv.put("price", p.price().toPlainString());
+                cv.put("quantity", p.quantity());
+                cv.put("reorder_level", p.reorderLevel());
+                cv.put("unit", p.unit());
+                db.insertOrThrow("products", null, cv);
+            }
+            for (Order o : snap.orders()) {
+                insertOrder(db, o.id(), o.type().name(), o.partnerName(), o.supplierId(), o.warehouseId(),
+                        o.status().name(), o.orderDate(), o.expectedDate(), o.notes());
+                for (OrderItem item : o.items()) {
+                    insertOrderItem(db, o.id(), item.productId(), item.quantity(), item.unitPrice().toPlainString());
+                }
+            }
+            for (StockMovement m : snap.movements()) {
+                ContentValues cv = new ContentValues();
+                if (m.id() > 0) {
+                    cv.put("id", m.id());
+                }
+                cv.put("product_id", m.productId());
+                if (m.warehouseId() == null) cv.putNull("warehouse_id"); else cv.put("warehouse_id", m.warehouseId());
+                cv.put("movement_type", m.type().name());
+                cv.put("quantity_delta", m.quantityDelta());
+                cv.put("quantity_before", m.quantityBefore());
+                cv.put("quantity_after", m.quantityAfter());
+                cv.put("reference_no", m.referenceNo());
+                cv.put("reason", m.reason());
+                cv.put("created_by", m.createdBy());
+                cv.put("created_at", TS_FMT.format(m.createdAt() != null ? m.createdAt() : LocalDateTime.now()));
+                cv.put("prev_hash", m.prevHash());
+                cv.put("entry_hash", m.entryHash());
+                db.insertOrThrow("stock_movements", null, cv);
+            }
+            db.setTransactionSuccessful();
+        } finally {
+            db.endTransaction();
+        }
     }
 
     private void seedDemoRecords(SQLiteDatabase db) {

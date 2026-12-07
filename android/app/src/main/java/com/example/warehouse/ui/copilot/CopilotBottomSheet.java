@@ -77,17 +77,21 @@ public final class CopilotBottomSheet {
             case QUERY_PRODUCTS -> act.navigateToSection(NavSection.INVENTORY, res.productId());
             case STOCK_MOVE -> {
                 if (res.productId() != null && res.movementType() != null && res.quantity() != null) {
-                    try {
-                        var saved = repo.recordMovement(
-                                res.productId(), res.movementType(), res.quantity(),
-                                "COPILOT", "Executed via NL Copilot", "Copilot");
-                        act.navigateToSection(NavSection.INVENTORY, res.productId());
-                        Snackbar.make(act.findViewById(R.id.fragment_container),
-                                "Copilot applied " + saved.formattedDelta() + " to " + res.productId(),
-                                Snackbar.LENGTH_SHORT).show();
-                    } catch (Exception ex) {
-                        Snackbar.make(act.findViewById(R.id.fragment_container), ex.getMessage(), Snackbar.LENGTH_LONG).show();
-                    }
+                    repo.recordMovementAsync(
+                            res.productId(), res.movementType(), res.quantity(),
+                            "COPILOT", "Executed via NL Copilot", "Copilot",
+                            (saved, err) -> {
+                                if (act.isFinishing() || act.isDestroyed()) return;
+                                if (err != null) {
+                                    Snackbar.make(act.findViewById(R.id.fragment_container),
+                                            err.getMessage(), Snackbar.LENGTH_LONG).show();
+                                    return;
+                                }
+                                act.navigateToSection(NavSection.INVENTORY, res.productId());
+                                Snackbar.make(act.findViewById(R.id.fragment_container),
+                                        "Copilot applied " + saved.formattedDelta() + " to " + res.productId(),
+                                        Snackbar.LENGTH_SHORT).show();
+                            });
                 }
             }
             case DP_RESTOCK -> {

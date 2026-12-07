@@ -7,7 +7,9 @@ import model.Database;
 import model.OrderModel;
 import model.ProductModel;
 import model.StockMovementModel;
+import model.SupplierModel;
 import model.WarehouseHttpServer;
+import model.WarehouseModel;
 import model.WarehouseSimulation;
 import view.HandheldScannerWindow;
 import view.SecurityApiView;
@@ -28,6 +30,8 @@ public class SecurityApiController {
             ProductModel productModel,
             OrderModel orderModel,
             StockMovementModel movementModel,
+            SupplierModel supplierModel,
+            WarehouseModel warehouseModel,
             SecurityApiView view,
             BiConsumer<String, Boolean> statusCallback,
             Runnable onDataChanged
@@ -43,6 +47,8 @@ public class SecurityApiController {
                 productModel,
                 orderModel,
                 movementModel,
+                supplierModel,
+                warehouseModel,
                 entry -> Platform.runLater(() -> view.appendApiLog(entry)),
                 () -> Platform.runLater(onDataChanged)
         );

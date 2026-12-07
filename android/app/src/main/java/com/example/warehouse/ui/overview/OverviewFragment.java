@@ -55,22 +55,30 @@ public class OverviewFragment extends Fragment implements RefreshableFragment {
         MaterialButton verifyBtn = view.findViewById(R.id.btn_quick_verify);
 
         autoPilotBtn.setOnClickListener(v -> {
-            var report = repo.runAutoPilot(true, true);
-            if (getActivity() instanceof MainActivity act) {
-                act.refreshAll();
-            } else {
-                refreshData();
-            }
-            new AlertDialog.Builder(requireContext())
-                    .setTitle("Auto-Pilot Completed")
-                    .setMessage(String.format(Locale.US,
-                            "Expired Quarantined: %d (%d units)\nPurchase Orders Created: %d (%d SKUs)\nTotal PO Spend: Tk %s\n\n%s",
-                            report.expiredQuarantined(), report.expiredUnitsRemoved(),
-                            report.purchaseOrdersCreated(), report.skusRestocked(),
-                            report.totalPoSpendTk().toPlainString(),
-                            String.join("\n", report.decisionLog())))
-                    .setPositiveButton("OK", null)
-                    .show();
+            autoPilotBtn.setEnabled(false);
+            repo.runAutoPilotAsync(true, true, (report, err) -> {
+                if (!isAdded()) return;
+                autoPilotBtn.setEnabled(true);
+                if (err != null) {
+                    if (getView() != null) Snackbar.make(getView(), "Auto-Pilot failed: " + err.getMessage(), Snackbar.LENGTH_LONG).show();
+                    return;
+                }
+                if (getActivity() instanceof MainActivity act) {
+                    act.refreshAll();
+                } else {
+                    refreshData();
+                }
+                new AlertDialog.Builder(requireContext())
+                        .setTitle("Auto-Pilot Completed")
+                        .setMessage(String.format(Locale.US,
+                                "Expired Quarantined: %d (%d units)\nPurchase Orders Created: %d (%d SKUs)\nTotal PO Spend: Tk %s\n\n%s",
+                                report.expiredQuarantined(), report.expiredUnitsRemoved(),
+                                report.purchaseOrdersCreated(), report.skusRestocked(),
+                                report.totalPoSpendTk().toPlainString(),
+                                String.join("\n", report.decisionLog())))
+                        .setPositiveButton("OK", null)
+                        .show();
+            });
         });
 
         verifyBtn.setOnClickListener(v -> {

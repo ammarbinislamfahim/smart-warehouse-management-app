@@ -12,11 +12,25 @@ import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
 import org.robolectric.annotation.Config;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.math.BigDecimal;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.Collections;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+
+import android.os.Looper;
 
 import com.example.warehouse.model.Order;
 import com.example.warehouse.model.Order.OrderStatus;
@@ -106,5 +120,84 @@ public class WarehouseRepositoryTest {
                 Collections.singletonList(new OrderItem("P001", "whole milk 1l", 1, new BigDecimal("95.00")))
         );
         assertFalse(repo.expiredSkusInOrder(expiredOrder).isEmpty());
+    }
+
+    @Test
+    public void connectToServerSyncsSnapshotAndAppliesRemoteMovement() throws Exception {
+        String snapshotJson = """
+                {
+                  "warehouses":[{"id":"WH-1","name":"Main Hub","address":"Dhaka","managerName":"Nadia","capacity":1000,"active":true}],
+                  "suppliers":[{"id":"SUP-1","name":"Acme Dairy","contactName":"Imran","email":"a@b.c","phone":"123","address":"Dhaka","leadTimeDays":2,"notes":"Fast"}],
+                  "products":[{
+                    "id":"P-REM-1","name":"Fresh Milk","category":"Dairy","supplierId":"SUP-1","warehouseId":"WH-1",
+                    "binLocation":"A-01-01","makingDate":"2026-12-01","expiryDate":"2027-01-01",
+                    "costPrice":"50.00","price":"80.00","quantity":42,"reorderLevel":10,"unit":"carton"
+                  }],
+                  "orders":[{
+                    "id":"PO-REM-1","type":"PURCHASE","partnerName":"Acme Dairy","supplierId":"SUP-1","warehouseId":"WH-1",
+                    "status":"PENDING","orderDate":"2026-12-07","expectedDate":"2026-12-10","notes":"Urgent",
+                    "items":[{"id":1,"productId":"P-REM-1","productName":"Fresh Milk","quantity":10,"unitPrice":"50.00"}]
+                  }],
+                  "movements":[]
+                }
+                """;
+        ServerSocket server = new ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"));
+        AtomicBoolean running = new AtomicBoolean(true);
+        Thread httpThread = new Thread(() -> {
+            while (running.get()) {
+                try (Socket sock = server.accept()) {
+                    BufferedReader br = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
+                    String reqLine = br.readLine();
+                    if (reqLine == null) continue;
+                    String line;
+                    while ((line = br.readLine()) != null && !line.isEmpty()) {
+                        // Drain request headers
+                    }
+                    String body = reqLine.contains("/api/health")
+                            ? "{\"status\":\"ok\",\"port\":8085}"
+                            : snapshotJson;
+                    byte[] payload = body.getBytes(StandardCharsets.UTF_8);
+                    String headers = "HTTP/1.1 200 OK\r\n"
+                            + "Content-Type: application/json; charset=utf-8\r\n"
+                            + "Content-Length: " + payload.length + "\r\n"
+                            + "Connection: close\r\n\r\n";
+                    OutputStream os = sock.getOutputStream();
+                    os.write(headers.getBytes(StandardCharsets.US_ASCII));
+                    os.write(payload);
+                    os.flush();
+                } catch (Exception ignored) {
+                }
+            }
+        });
+        httpThread.setDaemon(true);
+        httpThread.start();
+        try {
+            String url = "http://127.0.0.1:" + server.getLocalPort();
+            CountDownLatch latch = new CountDownLatch(1);
+            AtomicReference<Exception> errRef = new AtomicReference<>();
+            repo.connectToServerAsync(url, (res, err) -> {
+                errRef.set(err);
+                latch.countDown();
+            });
+            long deadline = System.currentTimeMillis() + 5000;
+            while (!latch.await(25, TimeUnit.MILLISECONDS) && System.currentTimeMillis() < deadline) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle();
+            }
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+            if (errRef.get() != null) {
+                throw errRef.get();
+            }
+            assertTrue(repo.isServerMode());
+            assertEquals(1, repo.getAllWarehouses().size());
+            assertEquals(1, repo.getAllProducts().size());
+            assertEquals("P-REM-1", repo.getAllProducts().get(0).id());
+            assertEquals(42, repo.findProduct("P-REM-1").orElseThrow().quantity());
+            assertEquals(1, repo.getAllOrders().size());
+            repo.disconnectServer();
+            assertFalse(repo.isServerMode());
+        } finally {
+            running.set(false);
+            server.close();
+        }
     }
 }

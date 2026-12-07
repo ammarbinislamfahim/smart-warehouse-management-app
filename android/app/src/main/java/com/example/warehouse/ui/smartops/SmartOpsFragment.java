@@ -86,9 +86,16 @@ public class SmartOpsFragment extends Fragment implements RefreshableFragment {
         runDpBtn.setOnClickListener(v -> runDpOptimizer());
         runRouteBtn.setOnClickListener(v -> runTwoOptRoute());
         runAutoBtn.setOnClickListener(v -> {
-            try {
-                var report = repo.runAutoPilot(autoPoSw.isChecked(), quarantineSw.isChecked());
+            runAutoBtn.setEnabled(false);
+            repo.runAutoPilotAsync(autoPoSw.isChecked(), quarantineSw.isChecked(), (report, err) -> {
+                if (!isAdded()) return;
+                runAutoBtn.setEnabled(true);
+                if (err != null) {
+                    Snackbar.make(view, "Auto-Pilot error: " + err.getMessage(), Snackbar.LENGTH_LONG).show();
+                    return;
+                }
                 if (getActivity() instanceof MainActivity act) act.refreshAll();
+                else refreshData();
                 outputTv.setText(String.format(Locale.US,
                         "AUTO-PILOT REPORT\nQuarantined: %d (%d units)\nPOs Created: %d (%d SKUs)\nTotal PO Spend: Tk %s\n\n%s",
                         report.expiredQuarantined(), report.expiredUnitsRemoved(),
@@ -96,9 +103,7 @@ public class SmartOpsFragment extends Fragment implements RefreshableFragment {
                         report.totalPoSpendTk().toPlainString(),
                         String.join("\n", report.decisionLog())));
                 Snackbar.make(view, "Auto-Pilot pass finished", Snackbar.LENGTH_SHORT).show();
-            } catch (Exception ex) {
-                Snackbar.make(view, "Auto-Pilot error: " + ex.getMessage(), Snackbar.LENGTH_LONG).show();
-            }
+            });
         });
 
         if (getActivity() instanceof MainActivity act) {

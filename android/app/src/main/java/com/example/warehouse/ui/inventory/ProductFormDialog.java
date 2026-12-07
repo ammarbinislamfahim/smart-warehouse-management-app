@@ -113,11 +113,13 @@ public final class ProductFormDialog {
                                 Integer.parseInt(reorderEt.getText().toString().trim()),
                                 unitEt.getText().toString()
                         );
-                        if (existing == null && repo.productExists(p.id())) {
-                            throw new IllegalArgumentException("SKU ID '" + p.id() + "' already exists");
-                        }
-                        repo.saveProduct(p);
-                        onSaved.run();
+                        repo.saveProductAsync(p, existing == null, (res, err) -> {
+                            if (err != null) {
+                                onError.accept(err.getMessage());
+                            } else {
+                                onSaved.run();
+                            }
+                        });
                     } catch (Exception ex) {
                         onError.accept(ex.getMessage());
                     }

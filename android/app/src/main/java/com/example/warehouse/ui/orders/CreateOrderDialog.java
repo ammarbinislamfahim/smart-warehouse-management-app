@@ -103,9 +103,6 @@ public final class CreateOrderDialog {
                 .setPositiveButton("Create Order", (d, w) -> {
                     try {
                         String orderId = idEt.getText().toString().trim();
-                        if (repo.orderExists(orderId)) {
-                            throw new IllegalArgumentException("Order ID '" + orderId + "' already exists");
-                        }
                         OrderType type = (OrderType) typeSp.getSelectedItem();
                         String whId = warehouses.isEmpty() ? null : warehouses.get(whSp.getSelectedItemPosition()).id();
                         LocalDate today = LocalDate.now();
@@ -121,8 +118,10 @@ public final class CreateOrderDialog {
                                 notesEt.getText().toString().trim(),
                                 draftItems
                         );
-                        repo.saveOrder(order);
-                        onSaved.run();
+                        repo.saveOrderAsync(order, true, (res, err) -> {
+                            if (err != null) onError.accept(err.getMessage());
+                            else onSaved.run();
+                        });
                     } catch (Exception ex) {
                         onError.accept(ex.getMessage());
                     }

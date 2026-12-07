@@ -22,21 +22,25 @@ import com.example.warehouse.data.WarehouseRepository;
 import com.example.warehouse.model.Product;
 import com.example.warehouse.model.StockMovement.MovementType;
 import com.example.warehouse.model.WarehouseSimulation;
+import com.example.warehouse.ui.MainActivity;
 import com.example.warehouse.ui.RefreshableFragment;
 import com.google.android.material.button.MaterialButton;
 
 /**
- * Security Radar (Z-score anomalies + SHA-256 chain) and optional LAN HTTP Scanner client.
+ * Security Radar (Z-score anomalies + ledger integrity) and Laptop Server Sync controls.
  */
 public class SecuritySyncFragment extends Fragment implements RefreshableFragment {
     private WarehouseRepository repo;
     private final LanHttpClient lanClient = new LanHttpClient();
     private TextView alertsTv;
+    private TextView modeStatusTv;
     private EditText lanUrlEt;
     private Spinner skuSp;
     private Spinner typeSp;
     private EditText qtyEt;
     private TextView lanRespTv;
+    private MaterialButton disconnectBtn;
+    private MaterialButton syncNowBtn;
     private List<Product> products = new ArrayList<>();
 
     @Nullable
@@ -49,8 +53,13 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         repo = new WarehouseRepository(requireContext());
         alertsTv = view.findViewById(R.id.tv_sec_alerts);
+        modeStatusTv = view.findViewById(R.id.tv_server_mode_status);
         MaterialButton scanBtn = view.findViewById(R.id.btn_sec_scan);
         lanUrlEt = view.findViewById(R.id.et_lan_url);
+        MaterialButton emulatorBtn = view.findViewById(R.id.btn_fill_emulator);
+        MaterialButton connectBtn = view.findViewById(R.id.btn_connect_sync);
+        syncNowBtn = view.findViewById(R.id.btn_sync_now);
+        disconnectBtn = view.findViewById(R.id.btn_disconnect_server);
         skuSp = view.findViewById(R.id.sp_lan_sku);
         typeSp = view.findViewById(R.id.sp_lan_type);
         qtyEt = view.findViewById(R.id.et_lan_qty);
@@ -58,13 +67,55 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
         MaterialButton pingBtn = view.findViewById(R.id.btn_lan_ping);
         MaterialButton sendBtn = view.findViewById(R.id.btn_lan_send);
 
+        String savedUrl = repo.getServerUrl();
+        lanUrlEt.setText(savedUrl.isEmpty() ? "http://10.0.2.2:8085" : savedUrl);
+
         typeSp.setAdapter(new ArrayAdapter<>(requireContext(), android.R.layout.simple_spinner_dropdown_item,
                 new MovementType[]{MovementType.RECEIPT, MovementType.DISPATCH, MovementType.ADJUSTMENT}));
 
         scanBtn.setOnClickListener(v -> refreshData());
+        emulatorBtn.setOnClickListener(v -> lanUrlEt.setText("http://10.0.2.2:8085"));
+
+        connectBtn.setOnClickListener(v -> {
+            String url = lanUrlEt.getText().toString().trim();
+            lanRespTv.setText("Connecting and downloading warehouse snapshot...");
+            repo.connectToServerAsync(url, (health, err) -> {
+                if (!isAdded()) return;
+                if (err != null) {
+                    lanRespTv.setText("Connect failed: " + err.getMessage());
+                } else {
+                    lanRespTv.setText("Connected & synced:\n" + health);
+                    notifyShellRefresh();
+                }
+            });
+        });
+
+        syncNowBtn.setOnClickListener(v -> {
+            lanRespTv.setText("Syncing snapshot from laptop server...");
+            repo.syncFromServerAsync((ok, err) -> {
+                if (!isAdded()) return;
+                if (err != null) {
+                    lanRespTv.setText("Sync failed: " + err.getMessage());
+                } else if (Boolean.TRUE.equals(ok)) {
+                    lanRespTv.setText("Synced latest data from laptop server.");
+                    notifyShellRefresh();
+                } else {
+                    lanRespTv.setText("Not connected to a laptop server yet.");
+                }
+            });
+        });
+
+        disconnectBtn.setOnClickListener(v -> {
+            repo.disconnectServer();
+            lanRespTv.setText("Switched to Standalone offline mode.");
+            updateServerModeBanner();
+        });
+
         pingBtn.setOnClickListener(v -> {
-            lanRespTv.setText("Contacting desktop server...");
-            lanClient.get(lanUrlEt.getText().toString(), "/api/analytics", res -> lanRespTv.setText(res));
+            lanRespTv.setText("Checking laptop server health...");
+            lanClient.get(lanUrlEt.getText().toString(), "/api/health", res -> {
+                if (isAdded()) lanRespTv.setText(res);
+            });
         });
         sendBtn.setOnClickListener(v -> {
             if (products.isEmpty()) return;
@@ -77,16 +128,45 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
                 lanRespTv.setText("Invalid quantity");
                 return;
             }
-            lanRespTv.setText("Transmitting HTTP scan...");
-            lanClient.postScan(lanUrlEt.getText().toString(), p.id(), t.name(), qty, res -> lanRespTv.setText(res));
+            lanRespTv.setText("Transmitting scan...");
+            lanClient.postScan(lanUrlEt.getText().toString(), p.id(), t.name(), qty, res -> {
+                if (!isAdded()) return;
+                lanRespTv.setText(res);
+                if (repo.isServerMode()) {
+                    repo.syncFromServerAsync((ok, err) -> {
+                        if (isAdded() && err == null && Boolean.TRUE.equals(ok)) {
+                            notifyShellRefresh();
+                        }
+                    });
+                }
+            });
         });
 
         refreshData();
     }
 
+    private void notifyShellRefresh() {
+        if (getActivity() instanceof MainActivity ma) {
+            ma.refreshAll();
+        } else {
+            refreshData();
+        }
+    }
+
+    private void updateServerModeBanner() {
+        if (repo == null || modeStatusTv == null) return;
+        boolean connected = repo.isServerMode();
+        modeStatusTv.setText(connected
+                ? "Mode: Synced with Laptop Server (" + repo.getServerUrl() + ")"
+                : "Mode: Standalone (Offline)");
+        syncNowBtn.setEnabled(connected);
+        disconnectBtn.setEnabled(connected);
+    }
+
     @Override
     public void refreshData() {
         if (repo == null || alertsTv == null) return;
+        updateServerModeBanner();
         products = repo.getAllProducts();
         var labels = new ArrayList<String>();
         for (var p : products) labels.add(p.id() + " · " + p.name());

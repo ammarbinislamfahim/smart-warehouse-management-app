@@ -5,6 +5,8 @@ import android.content.Context;
 import android.database.Cursor;
 import android.database.sqlite.SQLiteConstraintException;
 import android.database.sqlite.SQLiteDatabase;
+import android.os.Handler;
+import android.os.Looper;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -16,6 +18,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import com.example.warehouse.model.AutoPilotEngine;
 import com.example.warehouse.model.AutoPilotEngine.AutoPilotReport;
@@ -34,11 +38,208 @@ import com.example.warehouse.model.WarehouseLocation;
  * Transactional SQLite repository for Android standalone warehouse operations.
  */
 public class WarehouseRepository implements AutoPilotEngine.WarehouseOps {
+    public interface SyncCallback<T> {
+        void onComplete(T result, Exception error);
+    }
+
+    @FunctionalInterface
+    private interface ThrowingTask<T> {
+        T run() throws Exception;
+    }
+
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
+    private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor();
     private final WarehouseDbHelper helper;
+    private final RemoteWarehouseClient remote;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     public WarehouseRepository(Context context) {
         this.helper = new WarehouseDbHelper(context);
+        this.remote = new RemoteWarehouseClient(context);
+    }
+
+    public boolean isServerMode() {
+        return remote.isServerEnabled() && !remote.getServerUrl().isEmpty();
+    }
+
+    public String getServerUrl() {
+        return remote.getServerUrl();
+    }
+
+    public void disconnectServer() {
+        remote.setServerConfig(remote.getServerUrl(), false);
+    }
+
+    public void connectToServerAsync(String baseUrl, SyncCallback<String> callback) {
+        IO_EXECUTOR.execute(() -> {
+            try {
+                String normalized = baseUrl == null ? "" : baseUrl.trim();
+                while (normalized.endsWith("/")) {
+                    normalized = normalized.substring(0, normalized.length() - 1);
+                }
+                String health = remote.checkHealth(normalized);
+                remote.setServerConfig(normalized, true);
+                RemoteWarehouseClient.Snapshot snap = remote.fetchSnapshot();
+                helper.replaceAllFromSnapshot(snap);
+                postResult(callback, health, null);
+            } catch (Exception e) {
+                postResult(callback, null, e);
+            }
+        });
+    }
+
+    public void syncFromServerAsync(SyncCallback<Boolean> callback) {
+        if (!isServerMode()) {
+            postResult(callback, Boolean.FALSE, null);
+            return;
+        }
+        IO_EXECUTOR.execute(() -> {
+            try {
+                RemoteWarehouseClient.Snapshot snap = remote.fetchSnapshot();
+                helper.replaceAllFromSnapshot(snap);
+                postResult(callback, Boolean.TRUE, null);
+            } catch (Exception e) {
+                postResult(callback, Boolean.FALSE, e);
+            }
+        });
+    }
+
+    public void saveProductAsync(Product p, boolean createOnly, SyncCallback<Void> cb) {
+        runWrite(() -> {
+            remote.saveProduct(p, createOnly);
+            return null;
+        }, () -> {
+            if (createOnly && productExists(p.id())) {
+                throw new IllegalArgumentException("SKU '" + p.id() + "' already exists");
+            }
+            saveProduct(p);
+            return null;
+        }, cb);
+    }
+
+    public void deleteProductAsync(String id, SyncCallback<Boolean> cb) {
+        runWrite(() -> {
+            remote.deleteProduct(id);
+            return Boolean.TRUE;
+        }, () -> deleteProduct(id), cb);
+    }
+
+    public void transferWarehouseAsync(String productId, String targetWarehouseId, String reason,
+                                       String operator, SyncCallback<Void> cb) {
+        runWrite(() -> {
+            remote.transferWarehouse(productId, targetWarehouseId, reason, operator);
+            return null;
+        }, () -> {
+            transferWarehouse(productId, targetWarehouseId, reason, operator);
+            return null;
+        }, cb);
+    }
+
+    public void saveOrderAsync(Order order, boolean createOnly, SyncCallback<Void> cb) {
+        runWrite(() -> {
+            remote.saveOrder(order, createOnly);
+            return null;
+        }, () -> {
+            if (createOnly && orderExists(order.id())) {
+                throw new IllegalArgumentException("Order ID '" + order.id() + "' already exists");
+            }
+            saveOrder(order);
+            return null;
+        }, cb);
+    }
+
+    public void fulfillOrderAsync(String orderId, String operator, SyncCallback<Void> cb) {
+        runWrite(() -> {
+            remote.fulfillOrder(orderId, operator);
+            return null;
+        }, () -> {
+            fulfillOrder(orderId, operator);
+            return null;
+        }, cb);
+    }
+
+    public void cancelOrderAsync(String orderId, SyncCallback<Void> cb) {
+        runWrite(() -> {
+            remote.cancelOrder(orderId);
+            return null;
+        }, () -> {
+            cancelOrder(orderId);
+            return null;
+        }, cb);
+    }
+
+    public void recordMovementAsync(String productId, MovementType type, int amount, String referenceNo,
+                                    String reason, String operator, SyncCallback<StockMovement> cb) {
+        runWrite(() -> remote.recordMovement(productId, type, amount, referenceNo, reason, operator),
+                () -> recordMovement(productId, type, amount, referenceNo, reason, operator), cb);
+    }
+
+    public void saveSupplierAsync(Supplier s, boolean createOnly, SyncCallback<Void> cb) {
+        runWrite(() -> {
+            remote.saveSupplier(s, createOnly);
+            return null;
+        }, () -> {
+            if (createOnly && supplierExists(s.id())) {
+                throw new IllegalArgumentException("Supplier ID '" + s.id() + "' already exists");
+            }
+            saveSupplier(s);
+            return null;
+        }, cb);
+    }
+
+    public void deleteSupplierAsync(String id, SyncCallback<Boolean> cb) {
+        runWrite(() -> {
+            remote.deleteSupplier(id);
+            return Boolean.TRUE;
+        }, () -> deleteSupplier(id), cb);
+    }
+
+    public void saveWarehouseAsync(WarehouseLocation w, boolean createOnly, SyncCallback<Void> cb) {
+        runWrite(() -> {
+            remote.saveWarehouse(w, createOnly);
+            return null;
+        }, () -> {
+            if (createOnly && warehouseExists(w.id())) {
+                throw new IllegalArgumentException("Warehouse ID '" + w.id() + "' already exists");
+            }
+            saveWarehouse(w);
+            return null;
+        }, cb);
+    }
+
+    public void deleteWarehouseAsync(String id, SyncCallback<Boolean> cb) {
+        runWrite(() -> {
+            remote.deleteWarehouse(id);
+            return Boolean.TRUE;
+        }, () -> deleteWarehouse(id), cb);
+    }
+
+    public void runAutoPilotAsync(boolean executeAutoPo, boolean quarantineExpired, SyncCallback<AutoPilotReport> cb) {
+        runWrite(() -> remote.runAutoPilot(executeAutoPo, quarantineExpired),
+                () -> runAutoPilot(executeAutoPo, quarantineExpired), cb);
+    }
+
+    private <T> void runWrite(ThrowingTask<T> remoteTask, ThrowingTask<T> localTask, SyncCallback<T> cb) {
+        IO_EXECUTOR.execute(() -> {
+            try {
+                if (isServerMode()) {
+                    T res = remoteTask.run();
+                    RemoteWarehouseClient.Snapshot snap = remote.fetchSnapshot();
+                    helper.replaceAllFromSnapshot(snap);
+                    postResult(cb, res, null);
+                } else {
+                    T res = localTask.run();
+                    postResult(cb, res, null);
+                }
+            } catch (Exception e) {
+                postResult(cb, null, e);
+            }
+        });
+    }
+
+    private <T> void postResult(SyncCallback<T> cb, T result, Exception error) {
+        if (cb == null) return;
+        mainHandler.post(() -> cb.onComplete(result, error));
     }
 
     public void resetDemoData() {

@@ -52,11 +52,13 @@ public final class WarehouseDialog {
                                 Integer.parseInt(capEt.getText().toString().trim()),
                                 activeSw.isChecked()
                         );
-                        if (existing == null && repo.warehouseExists(wh.id())) {
-                            throw new IllegalArgumentException("Warehouse ID '" + wh.id() + "' already exists");
-                        }
-                        repo.saveWarehouse(wh);
-                        onSaved.run();
+                        repo.saveWarehouseAsync(wh, existing == null, (res, err) -> {
+                            if (err != null) {
+                                onError.accept(err.getMessage());
+                            } else {
+                                onSaved.run();
+                            }
+                        });
                     } catch (Exception ex) {
                         onError.accept(ex.getMessage());
                     }

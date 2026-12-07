@@ -56,13 +56,16 @@ public final class RecordMovementDialog {
                         Product p = products.get(skuSp.getSelectedItemPosition());
                         MovementType type = (MovementType) typeSp.getSelectedItem();
                         int qty = Integer.parseInt(qtyEt.getText().toString().trim());
-                        repo.recordMovement(
+                        repo.recordMovementAsync(
                                 p.id(), type, qty,
                                 refEt.getText().toString().trim(),
                                 reasonEt.getText().toString().trim(),
-                                "Android-Ops"
+                                "Android-Ops",
+                                (saved, err) -> {
+                                    if (err != null) onError.accept(err.getMessage());
+                                    else onSaved.run();
+                                }
                         );
-                        onSaved.run();
                     } catch (Exception ex) {
                         onError.accept(ex.getMessage());
                     }

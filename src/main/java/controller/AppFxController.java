@@ -88,7 +88,7 @@ public class AppFxController {
         this.forecastController = new ForecastController(
                 productModel, movementModel, supplierModel, forecastView);
         this.securityApiController = new SecurityApiController(
-                db, productModel, orderModel, movementModel,
+                db, productModel, orderModel, movementModel, supplierModel, warehouseModel,
                 securityApiView, shell::showStatus, this::reloadAll);
         this.suppliersController = new SuppliersController(
                 supplierModel, suppliersView, shell::showStatus, this::reloadAll);

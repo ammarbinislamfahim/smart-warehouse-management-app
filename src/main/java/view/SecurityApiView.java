@@ -62,9 +62,16 @@ public class SecurityApiView {
         serverStatusTag.setStyle(running
                 ? "-fx-background-color: #ecfdf5; -fx-text-fill: #047857; -fx-border-color: #a7f3d0;"
                 : "-fx-background-color: #f1f5f9; -fx-text-fill: #475569;");
-        serverUrlTag.setText(running
-                ? "http://" + (allowLan ? "<your-lan-ip>:" : "127.0.0.1:") + port
-                : "Not listening");
+        if (!running) {
+            serverUrlTag.setText("Not listening");
+        } else if (allowLan) {
+            var ips = model.WarehouseHttpServer.detectLanIpv4Addresses();
+            serverUrlTag.setText(ips.isEmpty()
+                    ? "http://127.0.0.1:" + port
+                    : "http://" + ips.get(0) + ":" + port);
+        } else {
+            serverUrlTag.setText("http://127.0.0.1:" + port);
+        }
         toggleServerButton.setText(running ? "Stop Scanner Sync" : "Start Scanner Sync");
     }
 
@@ -121,6 +128,7 @@ public class SecurityApiView {
         sub.getStyleClass().add("section-subtitle");
         sub.setWrapText(true);
 
+        lanToggleCheck.setSelected(true);
         serverStatusTag.getStyleClass().add("mono-tag");
         serverUrlTag.getStyleClass().add("mono-tag");
 
@@ -131,11 +139,10 @@ public class SecurityApiView {
 
         var endpoints = new Label("""
                 GET  /api/health
-                GET  /api/products
-                GET  /api/orders
-                GET  /api/movements
-                GET  /api/analytics
-                POST /api/scan""");
+                GET  /api/snapshot
+                GET  /api/products  /orders  /movements
+                POST /api/scan  /autopilot
+                POST /api/products/*  /orders/*""");
         endpoints.getStyleClass().add("mono-tag");
         endpoints.setMaxWidth(Double.MAX_VALUE);
 

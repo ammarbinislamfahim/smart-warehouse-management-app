@@ -133,15 +133,15 @@ public class InventoryFragment extends Fragment implements RefreshableFragment {
                 .setTitle("Delete " + p.id() + "?")
                 .setMessage("Remove " + p.name() + " from inventory?")
                 .setNegativeButton("Cancel", null)
-                .setPositiveButton("Delete", (d, w) -> {
-                    try {
-                        repo.deleteProduct(p.id());
-                        if (getActivity() instanceof MainActivity act) act.refreshAll();
-                        else refreshData();
-                    } catch (Exception ex) {
-                        if (getView() != null) Snackbar.make(getView(), ex.getMessage(), Snackbar.LENGTH_LONG).show();
+                .setPositiveButton("Delete", (d, w) -> repo.deleteProductAsync(p.id(), (res, err) -> {
+                    if (!isAdded()) return;
+                    if (err != null) {
+                        if (getView() != null) Snackbar.make(getView(), err.getMessage(), Snackbar.LENGTH_LONG).show();
+                        return;
                     }
-                })
+                    if (getActivity() instanceof MainActivity act) act.refreshAll();
+                    else refreshData();
+                }))
                 .show();
     }
 

@@ -90,25 +90,29 @@ public class OrdersFragment extends Fragment implements RefreshableFragment {
     }
 
     private void executeFulfill(Order order) {
-        try {
-            repo.fulfillOrder(order.id(), "Android-Ops");
+        repo.fulfillOrderAsync(order.id(), "Android-Ops", (res, err) -> {
+            if (!isAdded()) return;
+            if (err != null) {
+                if (getView() != null) Snackbar.make(getView(), err.getMessage(), Snackbar.LENGTH_LONG).show();
+                return;
+            }
             if (getActivity() instanceof MainActivity act) act.refreshAll();
             else refreshData();
             if (getView() != null) Snackbar.make(getView(), "Fulfilled " + order.id(), Snackbar.LENGTH_SHORT).show();
-        } catch (Exception ex) {
-            if (getView() != null) Snackbar.make(getView(), ex.getMessage(), Snackbar.LENGTH_LONG).show();
-        }
+        });
     }
 
     private void handleCancel(Order order) {
-        try {
-            repo.cancelOrder(order.id());
+        repo.cancelOrderAsync(order.id(), (res, err) -> {
+            if (!isAdded()) return;
+            if (err != null) {
+                if (getView() != null) Snackbar.make(getView(), err.getMessage(), Snackbar.LENGTH_LONG).show();
+                return;
+            }
             if (getActivity() instanceof MainActivity act) act.refreshAll();
             else refreshData();
             if (getView() != null) Snackbar.make(getView(), "Cancelled " + order.id(), Snackbar.LENGTH_SHORT).show();
-        } catch (Exception ex) {
-            if (getView() != null) Snackbar.make(getView(), ex.getMessage(), Snackbar.LENGTH_LONG).show();
-        }
+        });
     }
 
     @Override

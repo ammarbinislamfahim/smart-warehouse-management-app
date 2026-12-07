@@ -101,26 +101,36 @@ public class FloorTwinFragment extends Fragment implements RefreshableFragment {
                 p.expiryDate(), p.status(), p.price().toPlainString()));
 
         restockBtn.setOnClickListener(v -> {
-            try {
-                repo.recordMovement(p.id(), MovementType.RECEIPT, 10, "TWIN-RESTOCK", "Quick restock from Floor Twin", "Android-Ops");
-                sheet.dismiss();
-                if (getActivity() instanceof MainActivity act) act.refreshAll();
-                Snackbar.make(requireView(), "Restocked +10 units of " + p.id(), Snackbar.LENGTH_SHORT).show();
-            } catch (Exception ex) {
-                Snackbar.make(requireView(), "Error: " + ex.getMessage(), Snackbar.LENGTH_LONG).show();
-            }
+            restockBtn.setEnabled(false);
+            repo.recordMovementAsync(p.id(), MovementType.RECEIPT, 10, "TWIN-RESTOCK",
+                    "Quick restock from Floor Twin", "Android-Ops", (saved, err) -> {
+                        if (!isAdded()) return;
+                        restockBtn.setEnabled(true);
+                        if (err != null) {
+                            Snackbar.make(requireView(), "Error: " + err.getMessage(), Snackbar.LENGTH_LONG).show();
+                            return;
+                        }
+                        sheet.dismiss();
+                        if (getActivity() instanceof MainActivity act) act.refreshAll();
+                        Snackbar.make(requireView(), "Restocked +10 units of " + p.id(), Snackbar.LENGTH_SHORT).show();
+                    });
         });
 
         writeOffBtn.setEnabled(p.quantity() > 0);
         writeOffBtn.setOnClickListener(v -> {
-            try {
-                repo.recordMovement(p.id(), MovementType.EXPIRED_WRITEOFF, p.quantity(), "TWIN-WRITEOFF", "Quarantine write-off from Floor Twin", "Android-Ops");
-                sheet.dismiss();
-                if (getActivity() instanceof MainActivity act) act.refreshAll();
-                Snackbar.make(requireView(), "Wrote off " + p.quantity() + " units of " + p.id(), Snackbar.LENGTH_SHORT).show();
-            } catch (Exception ex) {
-                Snackbar.make(requireView(), "Error: " + ex.getMessage(), Snackbar.LENGTH_LONG).show();
-            }
+            writeOffBtn.setEnabled(false);
+            repo.recordMovementAsync(p.id(), MovementType.EXPIRED_WRITEOFF, p.quantity(), "TWIN-WRITEOFF",
+                    "Quarantine write-off from Floor Twin", "Android-Ops", (saved, err) -> {
+                        if (!isAdded()) return;
+                        writeOffBtn.setEnabled(true);
+                        if (err != null) {
+                            Snackbar.make(requireView(), "Error: " + err.getMessage(), Snackbar.LENGTH_LONG).show();
+                            return;
+                        }
+                        sheet.dismiss();
+                        if (getActivity() instanceof MainActivity act) act.refreshAll();
+                        Snackbar.make(requireView(), "Wrote off " + p.quantity() + " units of " + p.id(), Snackbar.LENGTH_SHORT).show();
+                    });
         });
 
         inspectBtn.setOnClickListener(v -> {

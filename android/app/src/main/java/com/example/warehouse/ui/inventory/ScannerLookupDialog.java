@@ -89,8 +89,14 @@ public final class ScannerLookupDialog {
                         MovementType type = (MovementType) typeSp.getSelectedItem();
                         int qty = Integer.parseInt(qtyEt.getText().toString().trim());
                         String ref = refEt.getText().toString().trim();
-                        var saved = repo.recordMovement(sku, type, qty, ref, "Mobile scanner lookup", "Android-Scanner");
-                        onSuccess.accept(saved.productId() + " " + saved.formattedDelta() + " -> " + saved.quantityAfter());
+                        repo.recordMovementAsync(sku, type, qty, ref, "Mobile scanner lookup", "Android-Scanner",
+                                (saved, err) -> {
+                                    if (err != null) {
+                                        onError.accept(err.getMessage());
+                                    } else {
+                                        onSuccess.accept(saved.productId() + " " + saved.formattedDelta() + " -> " + saved.quantityAfter());
+                                    }
+                                });
                     } catch (Exception ex) {
                         onError.accept(ex.getMessage());
                     }
