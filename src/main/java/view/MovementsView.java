@@ -44,7 +44,7 @@ public class MovementsView {
     public final TextField amountField = new TextField();
     public final TextField referenceField = new TextField();
     public final TextField reasonField = new TextField();
-    public final TextField operatorField = new TextField("Operations");
+    public final TextField operatorField = new TextField();
     public final Button recordButton = new Button("Record movement");
 
     public MovementsView() {

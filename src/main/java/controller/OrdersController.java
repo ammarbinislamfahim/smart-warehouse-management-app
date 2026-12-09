@@ -13,6 +13,7 @@ import model.Order.OrderStatus;
 import model.Order.OrderType;
 import model.OrderItem;
 import model.OrderModel;
+import model.DesktopSession;
 import model.ProductModel;
 import model.StockMovementModel;
 import model.SupplierModel;
@@ -216,7 +217,7 @@ public class OrdersController {
         if (confirm.showAndWait().orElse(ButtonType.NO) != ButtonType.YES) {
             return;
         }
-        orderModel.fulfillOrder(selected.id(), "Operations");
+        orderModel.fulfillOrder(selected.id(), DesktopSession.operatorName());
         onDataChanged.run();
         statusCallback.accept("Fulfilled order " + selected.id() + " and updated stock ledger", false);
     }

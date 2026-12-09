@@ -60,7 +60,7 @@ public final class RecordMovementDialog {
                                 p.id(), type, qty,
                                 refEt.getText().toString().trim(),
                                 reasonEt.getText().toString().trim(),
-                                "Android-Ops",
+                                repo.operatorName(),
                                 (saved, err) -> {
                                     if (err != null) onError.accept(err.getMessage());
                                     else onSaved.run();

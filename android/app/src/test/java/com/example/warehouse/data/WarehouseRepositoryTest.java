@@ -123,7 +123,7 @@ public class WarehouseRepositoryTest {
     }
 
     @Test
-    public void connectToServerSyncsSnapshotAndAppliesRemoteMovement() throws Exception {
+    public void signingInSyncsTheSnapshotAndThenWorksOffline() throws Exception {
         String snapshotJson = """
                 {
                   "warehouses":[{"id":"WH-1","name":"Main Hub","address":"Dhaka","managerName":"Nadia","capacity":1000,"active":true}],
@@ -151,16 +151,52 @@ public class WarehouseRepositoryTest {
                     if (reqLine == null) continue;
                     StringBuilder reqHeaders = new StringBuilder();
                     String line;
+                    int contentLength = 0;
                     while ((line = br.readLine()) != null && !line.isEmpty()) {
                         reqHeaders.append(line).append('\n');
+                        if (line.toLowerCase().startsWith("content-length:")) {
+                            contentLength = Integer.parseInt(line.substring(15).trim());
+                        }
                     }
-                    boolean authorized = reqHeaders.toString().toLowerCase().contains("x-warehouse-token: test-pair-key");
-                    String statusLine = authorized ? "HTTP/1.1 200 OK" : "HTTP/1.1 401 Unauthorized";
-                    String body = !authorized
-                            ? "{\"error\":\"Unauthorized\"}"
-                            : (reqLine.contains("/api/health") ? "{\"status\":\"ok\",\"port\":8085}" : snapshotJson);
-                    byte[] payload = body.getBytes(StandardCharsets.UTF_8);
-                    String headers = statusLine + "\r\n"
+                    char[] bodyChars = new char[contentLength];
+                    if (contentLength > 0) {
+                        int read = 0;
+                        while (read < contentLength) {
+                            int n = br.read(bodyChars, read, contentLength - read);
+                            if (n < 0) break;
+                            read += n;
+                        }
+                    }
+                    String body = new String(bodyChars);
+                    boolean hasSession = reqHeaders.toString().toLowerCase()
+                            .contains("x-warehouse-token: session-abc");
+
+                    String status = "HTTP/1.1 200 OK";
+                    String response;
+                    if (reqLine.contains("/healthz")) {
+                        // Open endpoint: this is how the app finds a server before anyone signs in.
+                        response = "{\"status\":\"ok\",\"database\":true}";
+                    } else if (reqLine.contains("/api/login")) {
+                        if (body.contains("\"password\":\"pickit456\"")) {
+                            response = "{\"ok\":true,\"token\":\"session-abc\",\"username\":\"picker\","
+                                    + "\"fullName\":\"Tariq Hasan\",\"role\":\"STAFF\"}";
+                        } else {
+                            status = "HTTP/1.1 401 Unauthorized";
+                            response = "{\"error\":\"Wrong username or password\"}";
+                        }
+                    } else if (!hasSession) {
+                        status = "HTTP/1.1 401 Unauthorized";
+                        response = "{\"error\":\"Sign in required\"}";
+                    } else if (reqLine.contains("/api/health")) {
+                        response = "{\"status\":\"ok\",\"port\":8085}";
+                    } else if (reqLine.contains("/api/sync/push")) {
+                        response = "{\"ok\":true,\"applied\":[],\"rejected\":[],\"appliedCount\":0}";
+                    } else {
+                        response = snapshotJson;
+                    }
+
+                    byte[] payload = response.getBytes(StandardCharsets.UTF_8);
+                    String headers = status + "\r\n"
                             + "Content-Type: application/json; charset=utf-8\r\n"
                             + "Content-Length: " + payload.length + "\r\n"
                             + "Connection: close\r\n\r\n";
@@ -176,59 +212,94 @@ public class WarehouseRepositoryTest {
         httpThread.start();
         try {
             String url = "http://127.0.0.1:" + server.getLocalPort();
-            // Unauthenticated connect fails cleanly with 401 error
-            CountDownLatch badLatch = new CountDownLatch(1);
-            AtomicReference<Exception> badErr = new AtomicReference<>();
-            repo.connectToServerAsync(url, "WRONG", (res, err) -> {
-                badErr.set(err);
-                badLatch.countDown();
-            });
-            long badDeadline = System.currentTimeMillis() + 5000;
-            while (!badLatch.await(25, TimeUnit.MILLISECONDS) && System.currentTimeMillis() < badDeadline) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle();
-            }
-            Shadows.shadowOf(Looper.getMainLooper()).idle();
-            assertFalse(badErr.get() == null);
-            assertFalse(repo.isServerMode());
 
-            // Valid pairing token authenticates and syncs snapshot
-            CountDownLatch latch = new CountDownLatch(1);
-            AtomicReference<Exception> errRef = new AtomicReference<>();
-            repo.connectToServerAsync(url, "TEST-PAIR-KEY", (res, err) -> {
-                errRef.set(err);
+            // Point the app at the test server the way manual setup does.
+            AtomicReference<Exception> pointErr = new AtomicReference<>();
+            await(latch -> repo.connectToServerAsync(url, (note, err) -> {
+                pointErr.set(err);
                 latch.countDown();
-            });
-            long deadline = System.currentTimeMillis() + 5000;
-            while (!latch.await(25, TimeUnit.MILLISECONDS) && System.currentTimeMillis() < deadline) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle();
+            }));
+            assertTrue("address check should succeed", pointErr.get() == null);
+            // Still not syncing: an address alone is not permission to read data.
+            assertFalse(repo.isServerMode());
+            assertFalse(repo.isSignedIn());
+
+            // The wrong password is refused and signs nobody in.
+            AtomicReference<Exception> wrongErr = new AtomicReference<>();
+            await(latch -> repo.signInAsync("picker", "not-the-password", (how, err) -> {
+                wrongErr.set(err);
+                latch.countDown();
+            }));
+            assertTrue("wrong password must be refused", wrongErr.get() != null);
+            assertEquals("Wrong username or password", wrongErr.get().getMessage());
+            assertFalse(repo.isSignedIn());
+
+            // The right password signs in and pulls the server's snapshot.
+            AtomicReference<Exception> signInErr = new AtomicReference<>();
+            await(latch -> repo.signInAsync("picker", "pickit456", (how, err) -> {
+                signInErr.set(err);
+                latch.countDown();
+            }));
+            if (signInErr.get() != null) {
+                throw signInErr.get();
             }
-            Shadows.shadowOf(Looper.getMainLooper()).idle();
-            if (errRef.get() != null) {
-                throw errRef.get();
-            }
+            assertTrue(repo.isSignedIn());
+            assertTrue(repo.hasServerSession());
             assertTrue(repo.isServerMode());
+            assertEquals("Tariq Hasan", repo.operatorName());
             assertEquals(1, repo.getAllWarehouses().size());
             assertEquals(1, repo.getAllProducts().size());
             assertEquals("P-REM-1", repo.getAllProducts().get(0).id());
             assertEquals(42, repo.findProduct("P-REM-1").orElseThrow().quantity());
             assertEquals(1, repo.getAllOrders().size());
-            CountDownLatch healthLatch = new CountDownLatch(1);
+
             AtomicReference<Boolean> onlineRef = new AtomicReference<>(Boolean.FALSE);
-            repo.checkServerReachableAsync((ok, err) -> {
+            await(latch -> repo.checkServerReachableAsync((ok, err) -> {
                 onlineRef.set(ok);
-                healthLatch.countDown();
-            });
-            long healthDeadline = System.currentTimeMillis() + 5000;
-            while (!healthLatch.await(25, TimeUnit.MILLISECONDS) && System.currentTimeMillis() < healthDeadline) {
-                Shadows.shadowOf(Looper.getMainLooper()).idle();
-            }
-            Shadows.shadowOf(Looper.getMainLooper()).idle();
+                latch.countDown();
+            }));
             assertTrue(Boolean.TRUE.equals(onlineRef.get()));
+
+            // With the server gone, the same person can still sign in from the cache.
+            running.set(false);
+            server.close();
             repo.disconnectServer();
-            assertFalse(repo.isServerMode());
+            AtomicReference<String> offlineNote = new AtomicReference<>();
+            AtomicReference<Exception> offlineErr = new AtomicReference<>();
+            await(latch -> repo.signInAsync("picker", "pickit456", (how, err) -> {
+                offlineNote.set(how);
+                offlineErr.set(err);
+                latch.countDown();
+            }));
+            if (offlineErr.get() != null) {
+                throw offlineErr.get();
+            }
+            assertEquals("Signed in offline", offlineNote.get());
+            assertTrue(repo.isSignedIn());
+            assertFalse("offline means no server session", repo.hasServerSession());
+            assertEquals("Tariq Hasan", repo.operatorName());
+
+            // A different password is not accepted offline either.
+            AtomicReference<Exception> badOffline = new AtomicReference<>();
+            await(latch -> repo.signInAsync("picker", "guessing", (how, err) -> {
+                badOffline.set(err);
+                latch.countDown();
+            }));
+            assertTrue(badOffline.get() != null);
         } finally {
             running.set(false);
             server.close();
         }
+    }
+
+    /** Runs an async repository call and pumps the main looper until it answers. */
+    private void await(java.util.function.Consumer<CountDownLatch> work) throws Exception {
+        CountDownLatch latch = new CountDownLatch(1);
+        work.accept(latch);
+        long deadline = System.currentTimeMillis() + 15000;
+        while (!latch.await(25, TimeUnit.MILLISECONDS) && System.currentTimeMillis() < deadline) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle();
+        }
+        Shadows.shadowOf(Looper.getMainLooper()).idle();
     }
 }

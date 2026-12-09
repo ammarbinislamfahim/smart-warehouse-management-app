@@ -123,16 +123,10 @@ public class OrderModel {
                     INSERT INTO warehouse_orders (
                       id, order_type, partner_name, supplier_id, warehouse_id, status, order_date, expected_date, notes
                     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    ON DUPLICATE KEY UPDATE
-                      order_type = VALUES(order_type),
-                      partner_name = VALUES(partner_name),
-                      supplier_id = VALUES(supplier_id),
-                      warehouse_id = VALUES(warehouse_id),
-                      status = VALUES(status),
-                      order_date = VALUES(order_date),
-                      expected_date = VALUES(expected_date),
-                      notes = VALUES(notes)
-                    """;
+                    %s
+                    """.formatted(db.upsertSuffix("id",
+                    "order_type", "partner_name", "supplier_id", "warehouse_id",
+                    "status", "order_date", "expected_date", "notes"));
             try (var ps = c.prepareStatement(upsertOrder)) {
                 ps.setString(1, order.id());
                 ps.setString(2, order.type().name());

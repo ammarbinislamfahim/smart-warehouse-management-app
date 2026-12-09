@@ -89,7 +89,7 @@ public final class ScannerLookupDialog {
                         MovementType type = (MovementType) typeSp.getSelectedItem();
                         int qty = Integer.parseInt(qtyEt.getText().toString().trim());
                         String ref = refEt.getText().toString().trim();
-                        repo.recordMovementAsync(sku, type, qty, ref, "Mobile scanner lookup", "Android-Scanner",
+                        repo.recordMovementAsync(sku, type, qty, ref, "Mobile scanner lookup", repo.operatorName(),
                                 (saved, err) -> {
                                     if (err != null) {
                                         onError.accept(err.getMessage());

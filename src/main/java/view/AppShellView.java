@@ -77,6 +77,9 @@ public class AppShellView {
     public final Button refreshButton = new Button("Refresh");
     public final Button primaryActionButton = new Button("Add product");
     public final Button viewportCycleButton = new Button("Desktop");
+    public final Button signOutButton = new Button("Sign out");
+
+    private final Label signedInLabel = new Label();
 
     private boolean darkMode = false;
     private Consumer<Boolean> onThemeChanged;
@@ -121,6 +124,11 @@ public class AppShellView {
 
     public Parent getRoot() {
         return rootStack;
+    }
+
+    /** Shows who is signed in, so a shared workstation cannot be mistaken. */
+    public void setSignedInUser(String name, String role) {
+        signedInLabel.setText(name + " · " + role);
     }
 
     public void setOnThemeChanged(Consumer<Boolean> listener) {
@@ -383,7 +391,12 @@ public class AppShellView {
         primaryActionButton.getStyleClass().add("btn-primary");
         primaryActionButton.setMinWidth(Region.USE_PREF_SIZE);
 
+        signedInLabel.getStyleClass().add("status-meta");
+        signOutButton.getStyleClass().add("btn-ghost");
+        signOutButton.setMinWidth(Region.USE_PREF_SIZE);
+
         var bar = new HBox(8, menuToggleButton, titles, UiFormat.spacer(),
+                signedInLabel, signOutButton,
                 copilotButton, themeToggleButton, refreshButton, primaryActionButton);
         bar.setAlignment(Pos.CENTER_LEFT);
         bar.setPadding(new Insets(12, 16, 12, 16));

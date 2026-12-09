@@ -1,0 +1,34 @@
+# Render blueprint for the central server.
+# The database lives on Neon (free Postgres), because a free Render service has
+# no persistent disk: its filesystem is wiped every time the container restarts.
+
+services:
+  - type: web
+    name: warehouse-central
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    envVars:
+      # Set these in the Render dashboard, not here: they are secrets.
+      # DB_URL looks like:
+      #   jdbc:postgresql://ep-xxx.ap-southeast-1.aws.neon.tech/warehouse?sslmode=require
+      - key: DB_URL
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASS
+        sync: false
+      # Device pairing key for Wi-Fi discovery. Not a data credential: every
+      # request needs a session from a real sign-in.
+      - key: WAREHOUSE_TOKEN
+        sync: false
+      # The first administrator. Everyone else is created from the website's
+      # Users page, so no password is ever built into the apps.
+      - key: ADMIN_USER
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: WAREHOUSE_SERVER_NAME
+        value: warehouse-central

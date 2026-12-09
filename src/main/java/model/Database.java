@@ -23,7 +23,9 @@ public final class Database {
     private volatile String activePass;
     private volatile boolean resolved;
     private volatile boolean usingH2;
+    private volatile boolean usingPostgres;
     private volatile boolean h2Initialized;
+    private volatile boolean postgresInitialized;
 
     @FunctionalInterface
     public interface SqlWork<T> {
@@ -70,6 +72,7 @@ public final class Database {
         this.h2FallbackPath = h2FallbackPath;
         this.mysqlProbe = mysqlProbe;
         this.usingH2 = url != null && url.startsWith("jdbc:h2:");
+        this.usingPostgres = url != null && url.startsWith("jdbc:postgresql:");
         this.resolved = !autoFallback;
     }
 
@@ -108,7 +111,10 @@ public final class Database {
 
     public String modeLabel() {
         ensureResolved();
-        return usingH2 ? "Embedded H2 (Offline)" : "MariaDB/MySQL";
+        if (usingH2) {
+            return "Embedded H2 (Offline)";
+        }
+        return usingPostgres ? "Cloud PostgreSQL" : "MariaDB/MySQL";
     }
 
     public boolean isEmbeddedH2() {
@@ -116,12 +122,47 @@ public final class Database {
         return usingH2;
     }
 
+    /** True when pointed at the hosted central Postgres database. */
+    public boolean isPostgres() {
+        ensureResolved();
+        return usingPostgres;
+    }
+
     /**
      * SQL LIKE ESCAPE clause compatible with both MySQL (backslash-escaped literals)
-     * and H2 (standard SQL literals).
+     * and H2/Postgres (standard SQL literals).
      */
     public String likeEscape() {
-        return isEmbeddedH2() ? "ESCAPE '\\'" : "ESCAPE '\\\\'";
+        ensureResolved();
+        return (usingH2 || usingPostgres) ? "ESCAPE '\\'" : "ESCAPE '\\\\'";
+    }
+
+    /**
+     * Builds the "update the row if it already exists" tail of an INSERT.
+     * MySQL/H2 and Postgres spell this differently, so the models ask for it
+     * instead of hard-coding one vendor's syntax.
+     */
+    public String upsertSuffix(String keyColumn, String... updateColumns) {
+        ensureResolved();
+        var sb = new StringBuilder();
+        if (usingPostgres) {
+            sb.append("ON CONFLICT (").append(keyColumn).append(") DO UPDATE SET ");
+            for (int i = 0; i < updateColumns.length; i++) {
+                if (i > 0) {
+                    sb.append(", ");
+                }
+                sb.append(updateColumns[i]).append(" = EXCLUDED.").append(updateColumns[i]);
+            }
+        } else {
+            sb.append("ON DUPLICATE KEY UPDATE ");
+            for (int i = 0; i < updateColumns.length; i++) {
+                if (i > 0) {
+                    sb.append(", ");
+                }
+                sb.append(updateColumns[i]).append(" = VALUES(").append(updateColumns[i]).append(')');
+            }
+        }
+        return sb.toString();
     }
 
     private synchronized void ensureResolved() {
@@ -172,8 +213,17 @@ public final class Database {
         if (usingH2 && !h2Initialized) {
             synchronized (this) {
                 if (!h2Initialized) {
-                    H2DemoSeeder.initializeIfEmpty(conn);
+                    SchemaSeeder.initializeIfEmpty(conn);
                     h2Initialized = true;
+                }
+            }
+        }
+        // A fresh hosted database starts empty, so build the schema on first use.
+        if (usingPostgres && !postgresInitialized) {
+            synchronized (this) {
+                if (!postgresInitialized) {
+                    SchemaSeeder.initializeIfEmpty(conn, true);
+                    postgresInitialized = true;
                 }
             }
         }

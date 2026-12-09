@@ -90,7 +90,7 @@ public class OrdersFragment extends Fragment implements RefreshableFragment {
     }
 
     private void executeFulfill(Order order) {
-        repo.fulfillOrderAsync(order.id(), "Android-Ops", (res, err) -> {
+        repo.fulfillOrderAsync(order.id(), repo.operatorName(), (res, err) -> {
             if (!isAdded()) return;
             if (err != null) {
                 if (getView() != null) Snackbar.make(getView(), err.getMessage(), Snackbar.LENGTH_LONG).show();

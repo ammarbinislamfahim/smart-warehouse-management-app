@@ -2,9 +2,12 @@ package com.example.warehouse.ui;
 
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.Network;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.MenuItem;
+import android.view.View;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
@@ -73,6 +76,9 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    /** Set by LoginActivity so the shell can say how the sign-in went. */
+    public static final String EXTRA_SIGN_IN_NOTE = "sign_in_note";
+
     private static final String PREFS = "wm_prefs";
     private static final String KEY_DARK = "dark_mode";
     private static final String KEY_SECTION = "active_section";
@@ -87,6 +93,8 @@ public class MainActivity extends AppCompatActivity {
     private String pendingOrderId;
     private String pendingBudget;
     private boolean syncingSelection = false;
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private boolean lastKnownOnline = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -96,9 +104,16 @@ public class MainActivity extends AppCompatActivity {
                 dark ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO);
 
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_main);
 
         repo = new WarehouseRepository(this);
+        if (!repo.isSignedIn()) {
+            // Nobody is signed in on this phone, so there is nothing to show yet.
+            startActivity(new Intent(this, LoginActivity.class));
+            finish();
+            return;
+        }
+
+        setContentView(R.layout.activity_main);
         drawerLayout = findViewById(R.id.drawer_layout);
         toolbar = findViewById(R.id.top_app_bar);
         bottomNav = findViewById(R.id.bottom_nav);
@@ -145,17 +160,131 @@ public class MainActivity extends AppCompatActivity {
             }
         }
         updateConnectionSubtitle();
-        if (repo.isServerMode()) {
-            syncWithServer(false);
+        autoConnect();
+        watchForNetworkChanges();
+
+        String signInNote = getIntent().getStringExtra(EXTRA_SIGN_IN_NOTE);
+        var user = repo.signedInUser();
+        if (signInNote != null && user != null) {
+            showSnack(signInNote + " as " + user.displayName());
         }
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (repo == null) {
+            return;
+        }
+        // An admin may have disabled this account while the app was in the
+        // background; the next sync notices and sends us back to sign-in.
+        if (!repo.isSignedIn()) {
+            returnToSignIn(null);
+            return;
+        }
         updateConnectionSubtitle();
-        if (repo != null && repo.isServerMode()) {
-            syncWithServer(false);
+        autoConnect();
+    }
+
+    /** Sends the user back to the sign-in screen, optionally saying why. */
+    private void returnToSignIn(String reason) {
+        Intent intent = new Intent(this, LoginActivity.class);
+        if (reason != null) {
+            intent.putExtra(EXTRA_SIGN_IN_NOTE, reason);
+        }
+        startActivity(intent);
+        finish();
+    }
+
+    private void confirmSignOut() {
+        var user = repo.signedInUser();
+        String who = user == null ? "this account" : user.displayName();
+        int queued = repo.pendingSyncCount();
+        String warning = queued == 0
+                ? ""
+                : "\n\n" + queued + " change(s) are still waiting to upload. They stay on this phone "
+                        + "and will upload after the next sign-in.";
+        new AlertDialog.Builder(this)
+                .setTitle("Sign out " + who + "?")
+                .setMessage("This phone will forget the saved password, so the next sign-in needs a connection."
+                        + warning)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Sign out", (d, w) ->
+                        repo.signOutAsync((ignored, err) -> {
+                            if (!isFinishing() && !isDestroyed()) {
+                                returnToSignIn("Signed out");
+                            }
+                        }))
+                .show();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (networkCallback != null) {
+            ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+            if (cm != null) {
+                cm.unregisterNetworkCallback(networkCallback);
+            }
+            networkCallback = null;
+        }
+        super.onDestroy();
+    }
+
+    /**
+     * Finds a server and syncs without the user doing anything. Safe to call
+     * often: it does nothing if the user chose to work offline.
+     */
+    private void autoConnect() {
+        if (repo == null) {
+            return;
+        }
+        repo.autoConnectAsync((source, error) -> {
+            if (isFinishing() || isDestroyed()) {
+                return;
+            }
+            boolean online = error == null && source != null;
+            updateConnectionSubtitle(online);
+            if (online) {
+                refreshLocalViews();
+                if (!lastKnownOnline) {
+                    showSnack("Connected automatically to " + source);
+                }
+            }
+            lastKnownOnline = online;
+        });
+    }
+
+    /** Wi-Fi or mobile data coming back is our cue to upload anything queued. */
+    private void watchForNetworkChanges() {
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        if (cm == null) {
+            return;
+        }
+        networkCallback = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onAvailable(@NonNull Network network) {
+                runOnUiThread(MainActivity.this::autoConnect);
+            }
+
+            @Override
+            public void onLost(@NonNull Network network) {
+                runOnUiThread(() -> {
+                    lastKnownOnline = false;
+                    updateConnectionSubtitle(false);
+                });
+            }
+        };
+        try {
+            cm.registerDefaultNetworkCallback(networkCallback);
+        } catch (RuntimeException e) {
+            networkCallback = null;
+        }
+    }
+
+    private void showSnack(String message) {
+        View root = findViewById(R.id.fragment_container);
+        if (root != null) {
+            Snackbar.make(root, message, Snackbar.LENGTH_SHORT).show();
         }
     }
 
@@ -176,7 +305,7 @@ public class MainActivity extends AppCompatActivity {
             } else {
                 navigateToSection(NavSection.SECURITY_API, null);
                 Snackbar.make(findViewById(R.id.fragment_container),
-                        "Enter laptop server URL and tap Connect & Sync", Snackbar.LENGTH_SHORT).show();
+                        "Tap Sync now to look for a server", Snackbar.LENGTH_SHORT).show();
             }
             return true;
         } else if (id == R.id.action_theme) {
@@ -190,6 +319,9 @@ public class MainActivity extends AppCompatActivity {
             return true;
         } else if (id == R.id.action_reset_demo) {
             confirmResetDemo();
+            return true;
+        } else if (id == R.id.action_sign_out) {
+            confirmSignOut();
             return true;
         }
         return false;
@@ -300,6 +432,10 @@ public class MainActivity extends AppCompatActivity {
     private void syncWithServer(boolean showToast) {
         repo.syncFromServerAsync((ok, err) -> {
             if (isFinishing() || isDestroyed()) return;
+            if (err instanceof com.example.warehouse.data.RemoteWarehouseClient.SessionExpiredException) {
+                returnToSignIn("Your session ended: " + err.getMessage());
+                return;
+            }
             updateConnectionSubtitle(err == null && Boolean.TRUE.equals(ok));
             if (err != null) {
                 if (showToast) {
@@ -322,10 +458,14 @@ public class MainActivity extends AppCompatActivity {
 
     private void updateConnectionSubtitle(boolean reachable) {
         if (toolbar == null || repo == null) return;
+        int queued = repo.pendingSyncCount();
+        String waiting = queued == 0 ? "" : " · " + queued + " waiting to upload";
+        var user = repo.signedInUser();
+        String who = user == null ? "" : user.displayName() + " · ";
         if (!repo.isServerMode()) {
-            toolbar.setSubtitle("Offline · Standalone");
+            toolbar.setSubtitle(who + "Offline · Saved on phone" + waiting);
         } else {
-            toolbar.setSubtitle(reachable ? "Online · Synced" : "Offline · Server unreachable");
+            toolbar.setSubtitle(who + (reachable ? "Online · Synced" : "Offline · Server unreachable") + waiting);
         }
     }
 

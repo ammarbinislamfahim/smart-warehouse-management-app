@@ -72,15 +72,10 @@ public class SupplierModel {
         var sql = """
                 INSERT INTO suppliers (id, name, contact_name, email, phone, address, lead_time_days, notes)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE
-                  name = VALUES(name),
-                  contact_name = VALUES(contact_name),
-                  email = VALUES(email),
-                  phone = VALUES(phone),
-                  address = VALUES(address),
-                  lead_time_days = VALUES(lead_time_days),
-                  notes = VALUES(notes)
-                """;
+                %s
+                """.formatted(db.upsertSuffix("id",
+                "name", "contact_name", "email", "phone", "address",
+                "lead_time_days", "notes"));
         try (var c = db.connect(); var ps = c.prepareStatement(sql)) {
             ps.setString(1, s.id());
             ps.setString(2, s.name());

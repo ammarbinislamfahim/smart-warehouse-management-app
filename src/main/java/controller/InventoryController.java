@@ -13,6 +13,7 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonType;
 import model.CsvExporter;
 import model.Product;
+import model.DesktopSession;
 import model.ProductModel;
 import model.StockMovementModel;
 import model.Supplier;
@@ -247,7 +248,8 @@ public class InventoryController {
             throw new IllegalArgumentException("Enter a whole number quantity for the stock move");
         }
         String ref = view.adjustRefField.getText().trim();
-        var saved = movementModel.recordMovement(id, type, amount, ref, "Inspector quick stock move", "Operations");
+        var saved = movementModel.recordMovement(id, type, amount, ref, "Inspector quick stock move",
+                DesktopSession.operatorName());
         view.adjustQtyField.clear();
         view.adjustRefField.clear();
         onDataChanged.run();

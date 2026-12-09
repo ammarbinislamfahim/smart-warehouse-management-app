@@ -134,8 +134,8 @@ public class HandheldScannerWindow {
         String form = "sku=" + enc(sku)
                 + "&type=" + enc(type.name())
                 + "&qty=" + enc(qty)
-                + "&ref=" + enc(ref)
-                + "&operator=" + enc("Handheld-HTTP");
+                + "&ref=" + enc(ref);
+        // No operator field: the server stamps whoever's session token we send.
 
         var req = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/scan"))
                 .header("Content-Type", "application/x-www-form-urlencoded")

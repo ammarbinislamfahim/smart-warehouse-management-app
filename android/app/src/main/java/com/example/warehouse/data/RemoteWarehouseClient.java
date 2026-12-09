@@ -32,13 +32,22 @@ import com.example.warehouse.model.Supplier;
 import com.example.warehouse.model.WarehouseLocation;
 
 /**
- * HTTP/JSON client synchronizing the Android app with the laptop WarehouseHttpServer.
+ * HTTP/JSON client synchronizing the Android app with the warehouse server.
+ *
+ * The token it sends is a session token earned by signing in, not a key built
+ * into the app, so each person's work is recorded under their own name and an
+ * administrator can cut off a lost phone from the website.
  */
 public final class RemoteWarehouseClient {
     private static final String PREFS = "wm_server_prefs";
     private static final String KEY_URL = "server_url";
     private static final String KEY_TOKEN = "server_token";
     private static final String KEY_ENABLED = "server_enabled";
+    private static final String KEY_DEVICE_ID = "device_id";
+    private static final String KEY_AUTO_CONNECT = "auto_connect";
+    private static final String KEY_USERNAME = "session_username";
+    private static final String KEY_FULL_NAME = "session_full_name";
+    private static final String KEY_ROLE = "session_role";
 
     public record Snapshot(
             List<WarehouseLocation> warehouses,
@@ -47,6 +56,20 @@ public final class RemoteWarehouseClient {
             List<Order> orders,
             List<StockMovement> movements
     ) {
+    }
+
+    /**
+     * Outcome of replaying queued ops. "applied" can be removed from the queue.
+     * "rejected" ones the server refused outright, so retrying would never help.
+     */
+    public record PushResult(List<String> applied, List<String> rejected, List<String> rejectReasons) {
+    }
+
+    /** The server refused our session: it expired, or an admin disabled the account. */
+    public static class SessionExpiredException extends Exception {
+        public SessionExpiredException(String message) {
+            super(message);
+        }
     }
 
     private final SharedPreferences prefs;
@@ -82,6 +105,165 @@ public final class RemoteWarehouseClient {
                 .apply();
     }
 
+    /** On by default, so a fresh install finds a server on its own. */
+    public boolean isAutoConnectEnabled() {
+        return prefs.getBoolean(KEY_AUTO_CONNECT, true);
+    }
+
+    /** Turned off when the user chooses to work offline, so we stop reconnecting. */
+    public void setAutoConnectEnabled(boolean enabled) {
+        prefs.edit().putBoolean(KEY_AUTO_CONNECT, enabled).apply();
+    }
+
+    // ---------- Signing in ----------
+
+    /**
+     * Exchanges a username and password for a session token at the given server.
+     * Throws with the server's own wording when the credentials are refused, so
+     * the login screen can show it as-is.
+     */
+    public LocalAuth.Profile login(String baseUrl, String username, String password) throws Exception {
+        JSONObject body = new JSONObject()
+                .put("username", username == null ? "" : username.trim())
+                .put("password", password == null ? "" : password)
+                .put("deviceId", getDeviceId());
+
+        String raw;
+        try {
+            raw = request(trimBase(baseUrl) + "/api/login", "", "POST", body.toString());
+        } catch (SessionExpiredException refused) {
+            // On /api/login a 401 just means wrong username or password.
+            throw new IllegalArgumentException(refused.getMessage());
+        }
+        JSONObject resp = new JSONObject(raw);
+        String token = resp.optString("token", "");
+        if (token.isEmpty()) {
+            throw new IllegalStateException("The server did not return a session");
+        }
+        var profile = new LocalAuth.Profile(
+                resp.optString("username", ""),
+                resp.optString("fullName", ""),
+                resp.optString("role", "STAFF"));
+        prefs.edit()
+                .putString(KEY_URL, trimBase(baseUrl))
+                .putString(KEY_TOKEN, token)
+                .putString(KEY_USERNAME, profile.username())
+                .putString(KEY_FULL_NAME, profile.fullName())
+                .putString(KEY_ROLE, profile.role())
+                .putBoolean(KEY_ENABLED, true)
+                .apply();
+        return profile;
+    }
+
+    /** Confirms the saved token still works and returns whose it is. */
+    public LocalAuth.Profile fetchMe() throws Exception {
+        return fetchMe(getServerUrl(), getServerToken());
+    }
+
+    public LocalAuth.Profile fetchMe(String baseUrl, String token) throws Exception {
+        String raw = request(trimBase(baseUrl) + "/api/me", token, "GET", null);
+        JSONObject resp = new JSONObject(raw);
+        return new LocalAuth.Profile(
+                resp.optString("username", ""),
+                resp.optString("fullName", ""),
+                resp.optString("role", "STAFF"));
+    }
+
+    /** Best-effort: tells the server to forget this session, then clears it locally. */
+    public void logout() {
+        String url = getServerUrl();
+        String token = getServerToken();
+        if (!url.isEmpty() && !token.isEmpty()) {
+            try {
+                request(trimBase(url) + "/api/logout", token, "POST", "{}");
+            } catch (Exception ignored) {
+                // Offline sign-out still has to work; the session expires on its own.
+            }
+        }
+        clearSession();
+    }
+
+    public void clearSession() {
+        prefs.edit()
+                .remove(KEY_TOKEN)
+                .remove(KEY_USERNAME)
+                .remove(KEY_FULL_NAME)
+                .remove(KEY_ROLE)
+                .putBoolean(KEY_ENABLED, false)
+                .apply();
+    }
+
+    public boolean hasSessionToken() {
+        return !getServerToken().isEmpty();
+    }
+
+    /** The signed-in account, from the last server sign-in on this phone. */
+    public LocalAuth.Profile sessionProfile() {
+        String username = prefs.getString(KEY_USERNAME, "");
+        if (username.isEmpty()) {
+            return null;
+        }
+        return new LocalAuth.Profile(username,
+                prefs.getString(KEY_FULL_NAME, ""),
+                prefs.getString(KEY_ROLE, "STAFF"));
+    }
+
+    public void changePassword(String currentPassword, String newPassword) throws Exception {
+        postJson("/api/password", new JSONObject()
+                .put("currentPassword", currentPassword)
+                .put("newPassword", newPassword));
+    }
+
+    /** Stable id for this phone so the server can tell devices apart in its audit log. */
+    public String getDeviceId() {
+        String existing = prefs.getString(KEY_DEVICE_ID, "");
+        if (!existing.isEmpty()) {
+            return existing;
+        }
+        String fresh = "android-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        prefs.edit().putString(KEY_DEVICE_ID, fresh).apply();
+        return fresh;
+    }
+
+    /**
+     * Replays queued offline ops in one request. Each op keeps its own opId, so
+     * the server can recognise and skip anything it already applied.
+     */
+    public PushResult pushOps(List<Outbox.Entry> entries) throws Exception {
+        JSONArray ops = new JSONArray();
+        for (Outbox.Entry e : entries) {
+            ops.put(new JSONObject()
+                    .put("opId", e.opId())
+                    .put("kind", e.kind())
+                    .put("payload", new JSONObject(e.payloadJson())));
+        }
+        JSONObject body = new JSONObject()
+                .put("deviceId", getDeviceId())
+                .put("ops", ops);
+
+        String raw = postJson("/api/sync/push", body);
+        JSONObject resp = new JSONObject(raw);
+
+        var applied = new ArrayList<String>();
+        JSONArray appliedArr = resp.optJSONArray("applied");
+        if (appliedArr != null) {
+            for (int i = 0; i < appliedArr.length(); i++) {
+                applied.add(appliedArr.getString(i));
+            }
+        }
+        var rejected = new ArrayList<String>();
+        var reasons = new ArrayList<String>();
+        JSONArray rejectedArr = resp.optJSONArray("rejected");
+        if (rejectedArr != null) {
+            for (int i = 0; i < rejectedArr.length(); i++) {
+                JSONObject r = rejectedArr.getJSONObject(i);
+                rejected.add(r.optString("opId", ""));
+                reasons.add(r.optString("error", "rejected"));
+            }
+        }
+        return new PushResult(applied, rejected, reasons);
+    }
+
     public String checkHealth(String baseUrl) throws Exception {
         return checkHealth(baseUrl, getServerToken());
     }
@@ -93,6 +275,19 @@ public final class RemoteWarehouseClient {
             throw new IllegalStateException("Unexpected server health response");
         }
         return raw;
+    }
+
+    /**
+     * "Is there a server at this address?" with no credentials, which is what we
+     * need before anyone has signed in. /healthz carries no warehouse data.
+     */
+    public static boolean isServerThere(String baseUrl) {
+        try {
+            String raw = request(trimBase(baseUrl) + "/healthz", "", "GET", null);
+            return raw.contains("\"status\"");
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public Snapshot fetchSnapshot() throws Exception {
@@ -219,8 +414,25 @@ public final class RemoteWarehouseClient {
         return new Snapshot(warehouses, suppliers, products, orders, movements);
     }
 
-    public void saveProduct(Product p, boolean createOnly) throws Exception {
-        JSONObject obj = new JSONObject()
+    // ---------- Op payloads ----------
+    // Each builder returns the JSON body the server expects for one operation.
+    // The same JSON is used whether the op goes out now or waits in the outbox,
+    // so there is only one definition of each op's shape.
+
+    public static final String OP_PRODUCT_SAVE = "product.save";
+    public static final String OP_PRODUCT_DELETE = "product.delete";
+    public static final String OP_PRODUCT_TRANSFER = "product.transfer";
+    public static final String OP_ORDER_SAVE = "order.save";
+    public static final String OP_ORDER_FULFILL = "order.fulfill";
+    public static final String OP_ORDER_CANCEL = "order.cancel";
+    public static final String OP_MOVEMENT_RECORD = "movement.record";
+    public static final String OP_SUPPLIER_SAVE = "supplier.save";
+    public static final String OP_SUPPLIER_DELETE = "supplier.delete";
+    public static final String OP_WAREHOUSE_SAVE = "warehouse.save";
+    public static final String OP_WAREHOUSE_DELETE = "warehouse.delete";
+
+    public static JSONObject productPayload(Product p, boolean createOnly) throws Exception {
+        return new JSONObject()
                 .put("id", p.id())
                 .put("name", p.name())
                 .put("category", p.category())
@@ -235,22 +447,22 @@ public final class RemoteWarehouseClient {
                 .put("reorderLevel", p.reorderLevel())
                 .put("unit", p.unit())
                 .put("createOnly", createOnly);
-        postJson("/api/products/save", obj);
     }
 
-    public void deleteProduct(String id) throws Exception {
-        postJson("/api/products/delete", new JSONObject().put("id", id));
+    public static JSONObject idPayload(String id) throws Exception {
+        return new JSONObject().put("id", id);
     }
 
-    public void transferWarehouse(String productId, String warehouseId, String reason, String operator) throws Exception {
-        postJson("/api/products/transfer", new JSONObject()
+    public static JSONObject transferPayload(String productId, String warehouseId,
+                                             String reason, String operator) throws Exception {
+        return new JSONObject()
                 .put("productId", productId)
                 .put("warehouseId", warehouseId)
                 .put("reason", reason == null ? "" : reason)
-                .put("operator", operator == null ? "Android-Ops" : operator));
+                .put("operator", operator == null ? "Android-Ops" : operator);
     }
 
-    public void saveOrder(Order o, boolean createOnly) throws Exception {
+    public static JSONObject orderPayload(Order o, boolean createOnly) throws Exception {
         JSONArray arr = new JSONArray();
         for (var it : o.items()) {
             arr.put(new JSONObject()
@@ -259,7 +471,7 @@ public final class RemoteWarehouseClient {
                     .put("quantity", it.quantity())
                     .put("unitPrice", it.unitPrice().toPlainString()));
         }
-        JSONObject obj = new JSONObject()
+        return new JSONObject()
                 .put("id", o.id())
                 .put("type", o.type().name())
                 .put("partnerName", o.partnerName())
@@ -271,38 +483,25 @@ public final class RemoteWarehouseClient {
                 .put("notes", o.notes())
                 .put("createOnly", createOnly)
                 .put("items", arr);
-        postJson("/api/orders/save", obj);
     }
 
-    public void fulfillOrder(String id, String operator) throws Exception {
-        postJson("/api/orders/fulfill", new JSONObject().put("id", id).put("operator", operator));
+    public static JSONObject fulfillPayload(String id, String operator) throws Exception {
+        return new JSONObject().put("id", id).put("operator", operator);
     }
 
-    public void cancelOrder(String id) throws Exception {
-        postJson("/api/orders/cancel", new JSONObject().put("id", id));
-    }
-
-    public StockMovement recordMovement(String productId, MovementType type, int amount,
-                                        String ref, String reason, String operator) throws Exception {
-        JSONObject obj = new JSONObject()
+    public static JSONObject movementPayload(String productId, MovementType type, int amount,
+                                             String ref, String reason, String operator) throws Exception {
+        return new JSONObject()
                 .put("productId", productId)
                 .put("type", type.name())
                 .put("amount", amount)
                 .put("referenceNo", ref == null ? "" : ref)
                 .put("reason", reason == null ? "" : reason)
                 .put("createdBy", operator == null ? "Android-Ops" : operator);
-        String raw = postJson("/api/movements/record", obj);
-        JSONObject resp = new JSONObject(raw);
-        int after = resp.optInt("after", 0);
-        return new StockMovement(
-                resp.optLong("id", 0L), productId, "", null, type,
-                HashChain.computeSignedDelta(type, amount), 0, after,
-                ref == null ? "" : ref, reason == null ? "" : reason,
-                operator == null ? "Android-Ops" : operator, LocalDateTime.now(), "", "");
     }
 
-    public void saveSupplier(Supplier s, boolean createOnly) throws Exception {
-        JSONObject obj = new JSONObject()
+    public static JSONObject supplierPayload(Supplier s, boolean createOnly) throws Exception {
+        return new JSONObject()
                 .put("id", s.id())
                 .put("name", s.name())
                 .put("contactName", s.contactName())
@@ -312,15 +511,10 @@ public final class RemoteWarehouseClient {
                 .put("leadTimeDays", s.leadTimeDays())
                 .put("notes", s.notes())
                 .put("createOnly", createOnly);
-        postJson("/api/suppliers/save", obj);
     }
 
-    public void deleteSupplier(String id) throws Exception {
-        postJson("/api/suppliers/delete", new JSONObject().put("id", id));
-    }
-
-    public void saveWarehouse(WarehouseLocation w, boolean createOnly) throws Exception {
-        JSONObject obj = new JSONObject()
+    public static JSONObject warehousePayload(WarehouseLocation w, boolean createOnly) throws Exception {
+        return new JSONObject()
                 .put("id", w.id())
                 .put("name", w.name())
                 .put("address", w.address())
@@ -328,11 +522,6 @@ public final class RemoteWarehouseClient {
                 .put("capacity", w.capacity())
                 .put("active", w.active())
                 .put("createOnly", createOnly);
-        postJson("/api/warehouses/save", obj);
-    }
-
-    public void deleteWarehouse(String id) throws Exception {
-        postJson("/api/warehouses/delete", new JSONObject().put("id", id));
     }
 
     public AutoPilotReport runAutoPilot(boolean executeAutoPo, boolean quarantineExpired) throws Exception {
@@ -400,7 +589,14 @@ public final class RemoteWarehouseClient {
                     msg = new JSONObject(resp).optString("error", resp);
                 } catch (Exception ignored) {
                 }
-                throw new IllegalArgumentException(msg.isEmpty() ? "Server error HTTP " + code : msg);
+                if (msg.isEmpty()) {
+                    msg = "Server error HTTP " + code;
+                }
+                // 401 is its own case: the session died, so the user must sign in again.
+                if (code == 401) {
+                    throw new SessionExpiredException(msg);
+                }
+                throw new IllegalArgumentException(msg);
             }
             return resp;
         } finally {

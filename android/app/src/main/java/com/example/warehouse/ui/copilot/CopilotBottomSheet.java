@@ -79,7 +79,7 @@ public final class CopilotBottomSheet {
                 if (res.productId() != null && res.movementType() != null && res.quantity() != null) {
                     repo.recordMovementAsync(
                             res.productId(), res.movementType(), res.quantity(),
-                            "COPILOT", "Executed via NL Copilot", "Copilot",
+                            "COPILOT", "Executed via NL Copilot", repo.operatorName(),
                             (saved, err) -> {
                                 if (act.isFinishing() || act.isDestroyed()) return;
                                 if (err != null) {

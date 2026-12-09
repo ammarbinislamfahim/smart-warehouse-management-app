@@ -69,13 +69,9 @@ public class WarehouseModel {
         var sql = """
                 INSERT INTO warehouses (id, name, address, manager_name, capacity, active)
                 VALUES (?, ?, ?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE
-                  name = VALUES(name),
-                  address = VALUES(address),
-                  manager_name = VALUES(manager_name),
-                  capacity = VALUES(capacity),
-                  active = VALUES(active)
-                """;
+                %s
+                """.formatted(db.upsertSuffix("id",
+                "name", "address", "manager_name", "capacity", "active"));
         try (var c = db.connect(); var ps = c.prepareStatement(sql)) {
             ps.setString(1, w.id());
             ps.setString(2, w.name());

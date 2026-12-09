@@ -51,7 +51,6 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
     private TextView modeStatusTv;
     private View manualSetupPanel;
     private EditText lanUrlEt;
-    private EditText lanTokenEt;
     private Spinner skuSp;
     private Spinner typeSp;
     private EditText qtyEt;
@@ -97,7 +96,6 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
         MaterialButton toggleManualBtn = view.findViewById(R.id.btn_toggle_manual);
         manualSetupPanel = view.findViewById(R.id.ll_manual_setup);
         lanUrlEt = view.findViewById(R.id.et_lan_url);
-        lanTokenEt = view.findViewById(R.id.et_lan_token);
         MaterialButton emulatorBtn = view.findViewById(R.id.btn_fill_emulator);
         MaterialButton connectBtn = view.findViewById(R.id.btn_connect_sync);
         syncNowBtn = view.findViewById(R.id.btn_sync_now);
@@ -115,11 +113,6 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
         } else if (isEmulator()) {
             lanUrlEt.setText("http://10.0.2.2:8085");
         }
-        String savedToken = repo.getServerToken();
-        if (!savedToken.isEmpty()) {
-            lanTokenEt.setText(savedToken);
-        }
-
         if (isEmulator()) {
             emulatorBtn.setVisibility(View.VISIBLE);
         }
@@ -133,23 +126,40 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
                 manualSetupPanel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
         emulatorBtn.setOnClickListener(v -> lanUrlEt.setText("http://10.0.2.2:8085"));
 
-        connectBtn.setOnClickListener(v -> connectAndSync(
-                lanUrlEt.getText().toString().trim(),
-                lanTokenEt.getText().toString().trim()
-        ));
+        connectBtn.setOnClickListener(v -> connectAndSync(lanUrlEt.getText().toString().trim()));
 
+        // Works whether or not we are already paired: offline it goes looking
+        // for a server first, which is what makes the QR code optional.
         syncNowBtn.setOnClickListener(v -> {
-            lanRespTv.setText("Syncing latest data...");
-            repo.syncFromServerAsync((ok, err) -> {
+            if (repo.isServerMode()) {
+                lanRespTv.setText("Uploading queued changes and refreshing...");
+                repo.syncFromServerAsync((ok, err) -> {
+                    if (!isAdded()) return;
+                    if (err != null) {
+                        lanRespTv.setText("Sync failed: " + err.getMessage()
+                                + "\n" + repo.pendingSyncCount() + " change(s) still queued on this phone.");
+                    } else {
+                        lanRespTv.setText(repo.lastSyncNote());
+                        notifyShellRefresh();
+                    }
+                    updateServerModeBanner();
+                });
+                return;
+            }
+            lanRespTv.setText("Looking for a server...");
+            repo.autoConnectAsync((source, err) -> {
                 if (!isAdded()) return;
                 if (err != null) {
-                    lanRespTv.setText("Sync failed: " + err.getMessage());
-                } else if (Boolean.TRUE.equals(ok)) {
-                    lanRespTv.setText("Online · Data up to date");
-                    notifyShellRefresh();
+                    lanRespTv.setText("Could not connect: " + err.getMessage());
+                } else if (source == null) {
+                    lanRespTv.setText("No server found. Your work is saved on this phone and will "
+                            + "upload by itself once a connection is back."
+                            + "\n" + repo.pendingSyncCount() + " change(s) queued.");
                 } else {
-                    lanRespTv.setText("Currently offline. Pair with workstation first.");
+                    lanRespTv.setText("Connected automatically to " + source + " · " + repo.lastSyncNote());
+                    notifyShellRefresh();
                 }
+                updateServerModeBanner();
             });
         });
 
@@ -165,8 +175,7 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
         pingBtn.setOnClickListener(v -> {
             lanRespTv.setText("Checking server connection...");
             String targetUrl = repo.isServerMode() ? repo.getServerUrl() : lanUrlEt.getText().toString().trim();
-            String token = lanTokenEt.getText().toString().trim().isEmpty() ? repo.getServerToken() : lanTokenEt.getText().toString().trim();
-            lanClient.get(targetUrl, token, "/api/health", res -> {
+            lanClient.get(targetUrl, repo.getServerToken(), "/api/health", res -> {
                 if (isAdded()) lanRespTv.setText(res);
             });
         });
@@ -183,8 +192,7 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
             }
             lanRespTv.setText("Transmitting scan...");
             String targetUrl = repo.isServerMode() ? repo.getServerUrl() : lanUrlEt.getText().toString().trim();
-            String token = lanTokenEt.getText().toString().trim().isEmpty() ? repo.getServerToken() : lanTokenEt.getText().toString().trim();
-            lanClient.postScan(targetUrl, token, p.id(), t.name(), qty, res -> {
+            lanClient.postScan(targetUrl, repo.getServerToken(), p.id(), t.name(), qty, res -> {
                 if (!isAdded()) return;
                 lanRespTv.setText(res);
                 if (repo.isServerMode()) {
@@ -200,17 +208,18 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
         runSecurityAudit(false);
     }
 
-    private void connectAndSync(String url, String token) {
-        lanRespTv.setText("Authenticating & syncing...");
-        repo.connectToServerAsync(url, token, (health, err) -> {
+    private void connectAndSync(String url) {
+        lanRespTv.setText("Checking the address and syncing...");
+        repo.connectToServerAsync(url, (note, err) -> {
             if (!isAdded()) return;
             if (err != null) {
                 lanRespTv.setText("Could not connect: " + err.getMessage());
             } else {
                 manualSetupPanel.setVisibility(View.GONE);
-                lanRespTv.setText("Online · Paired & synced");
+                lanRespTv.setText(note);
                 notifyShellRefresh();
             }
+            updateServerModeBanner();
         });
     }
 
@@ -243,13 +252,11 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
         try {
             JSONObject obj = new JSONObject(raw);
             String url = obj.optString("u", "").trim();
-            String token = obj.optString("t", "").trim();
-            if (url.isEmpty() || token.isEmpty()) {
-                throw new IllegalArgumentException("Invalid workstation pairing QR");
+            if (url.isEmpty()) {
+                throw new IllegalArgumentException("That QR code has no server address in it");
             }
             lanUrlEt.setText(url);
-            lanTokenEt.setText(token);
-            connectAndSync(url, token);
+            connectAndSync(url);
         } catch (Exception ex) {
             lanRespTv.setText("QR error: " + ex.getMessage());
         }
@@ -272,21 +279,42 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
     private void updateServerModeBanner() {
         if (repo == null || modeStatusTv == null) return;
         boolean connected = repo.isServerMode();
-        syncNowBtn.setEnabled(connected);
+        // Sync stays available offline so it can go looking for a server.
+        syncNowBtn.setEnabled(true);
         disconnectBtn.setEnabled(connected);
+
+        int queued = repo.pendingSyncCount();
+        String waiting = queued == 0
+                ? "Nothing waiting to upload"
+                : queued + " change(s) saved here, waiting to upload";
+        var user = repo.signedInUser();
+        if (user != null) {
+            waiting = "Signed in as " + user.displayName() + " (" + user.role() + ")\n" + waiting;
+        }
+
         if (!connected) {
-            modeStatusTv.setText("Status: Offline (Standalone)");
+            String mode = repo.isAutoConnectEnabled()
+                    ? "Offline · will reconnect by itself"
+                    : "Offline · working offline by choice";
+            if (!repo.hasServerSession()) {
+                mode = "Offline · signed in on this phone only";
+            }
+            modeStatusTv.setText("Status: " + mode + "\n" + waiting);
             return;
         }
-        modeStatusTv.setText("Status: Verifying pairing...");
+        modeStatusTv.setText("Status: checking connection...\n" + waiting);
         repo.checkServerReachableAsync((ok, err) -> {
             if (!isAdded() || modeStatusTv == null) return;
+            int stillQueued = repo.pendingSyncCount();
+            String note = stillQueued == 0
+                    ? "Nothing waiting to upload"
+                    : stillQueued + " change(s) saved here, waiting to upload";
             if (!repo.isServerMode()) {
-                modeStatusTv.setText("Status: Offline (Standalone)");
+                modeStatusTv.setText("Status: Offline · will reconnect by itself\n" + note);
             } else if (Boolean.TRUE.equals(ok)) {
-                modeStatusTv.setText("Status: Online · Authenticated workstation");
+                modeStatusTv.setText("Status: Online · " + repo.getServerUrl() + "\n" + note);
             } else {
-                modeStatusTv.setText("Status: Offline · Pairing key required or server stopped");
+                modeStatusTv.setText("Status: Offline · server not answering\n" + note);
             }
         });
     }

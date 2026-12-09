@@ -103,7 +103,7 @@ public class FloorTwinFragment extends Fragment implements RefreshableFragment {
         restockBtn.setOnClickListener(v -> {
             restockBtn.setEnabled(false);
             repo.recordMovementAsync(p.id(), MovementType.RECEIPT, 10, "TWIN-RESTOCK",
-                    "Quick restock from Floor Twin", "Android-Ops", (saved, err) -> {
+                    "Quick restock from Floor Twin", repo.operatorName(), (saved, err) -> {
                         if (!isAdded()) return;
                         restockBtn.setEnabled(true);
                         if (err != null) {
@@ -120,7 +120,7 @@ public class FloorTwinFragment extends Fragment implements RefreshableFragment {
         writeOffBtn.setOnClickListener(v -> {
             writeOffBtn.setEnabled(false);
             repo.recordMovementAsync(p.id(), MovementType.EXPIRED_WRITEOFF, p.quantity(), "TWIN-WRITEOFF",
-                    "Quarantine write-off from Floor Twin", "Android-Ops", (saved, err) -> {
+                    "Quarantine write-off from Floor Twin", repo.operatorName(), (saved, err) -> {
                         if (!isAdded()) return;
                         writeOffBtn.setEnabled(true);
                         if (err != null) {

@@ -1,0 +1,12 @@
+target/
+android/
+docs/
+.git/
+.github/
+.idea/
+.vscode/
+.superpowers/
+*.class
+*.md
+*.db
+*.mv.db

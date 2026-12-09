@@ -22,7 +22,8 @@ import com.example.warehouse.model.WarehouseLocation;
  */
 public class WarehouseDbHelper extends SQLiteOpenHelper {
     public static final String DB_NAME = "warehouse_local.db";
-    public static final int DB_VERSION = 1;
+    // v2 added the outbox table for offline writes.
+    public static final int DB_VERSION = 2;
     private static final DateTimeFormatter TS_FMT = DateTimeFormatter.ISO_LOCAL_DATE_TIME;
 
     public WarehouseDbHelper(Context context) {
@@ -115,12 +116,32 @@ public class WarehouseDbHelper extends SQLiteOpenHelper {
                   unit_price TEXT NOT NULL
                 )""");
 
+        createOutboxTable(db);
         seedDemoRecords(db);
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
+        // Must come first: resetDemoData clears the outbox, so the table has to exist.
+        createOutboxTable(db);
         resetDemoData(db);
+    }
+
+    /**
+     * Changes made on this phone that the server has not accepted yet.
+     * No foreign keys on purpose: a queued op may mention a record the local
+     * database does not have, and losing the queue is worse than a loose
+     * reference.
+     */
+    private void createOutboxTable(SQLiteDatabase db) {
+        db.execSQL("""
+                CREATE TABLE IF NOT EXISTS outbox (
+                  op_id TEXT PRIMARY KEY,
+                  kind TEXT NOT NULL,
+                  payload TEXT NOT NULL,
+                  created_at INTEGER NOT NULL,
+                  attempts INTEGER NOT NULL DEFAULT 0
+                )""");
     }
 
     public void resetDemoData() {
@@ -141,6 +162,8 @@ public class WarehouseDbHelper extends SQLiteOpenHelper {
         db.delete("products", null, null);
         db.delete("suppliers", null, null);
         db.delete("warehouses", null, null);
+        // Queued ops describe data that no longer exists, so drop them too.
+        db.delete("outbox", null, null);
         seedDemoRecords(db);
     }
 

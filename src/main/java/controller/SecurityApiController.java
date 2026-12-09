@@ -1,14 +1,19 @@
 package controller;
 
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.function.BiConsumer;
 
 import javafx.application.Platform;
 import model.Database;
+import model.DesktopSession;
+import model.DiscoveryResponder;
 import model.OrderModel;
 import model.ProductModel;
 import model.StockMovementModel;
 import model.SupplierModel;
 import model.WarehouseHttpServer;
+import model.SyncConfig;
 import model.WarehouseModel;
 import model.WarehouseSimulation;
 import view.HandheldScannerWindow;
@@ -18,12 +23,15 @@ import view.SecurityApiView;
  * Controller for Z-score anomaly detection, SHA-256 verification, and the embedded REST API server.
  */
 public class SecurityApiController {
+    private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
+
     private final ProductModel productModel;
     private final StockMovementModel movementModel;
     private final SecurityApiView view;
     private final BiConsumer<String, Boolean> statusCallback;
     private final Runnable onDataChanged;
     private final WarehouseHttpServer httpServer;
+    private final DiscoveryResponder discovery;
 
     public SecurityApiController(
             Database db,
@@ -53,8 +61,17 @@ public class SecurityApiController {
                 () -> Platform.runLater(onDataChanged)
         );
 
+        // Lets phones on the same Wi-Fi find this workstation without a QR scan.
+        this.discovery = new DiscoveryResponder(httpServer, this::logDiscovery);
+
         wireEvents();
         startServer();
+    }
+
+    private void logDiscovery(String message) {
+        Platform.runLater(() -> view.appendApiLog(new WarehouseHttpServer.ApiLogEntry(
+                LocalTime.now().format(TIME_FMT), "DISCOVER",
+                "udp:" + SyncConfig.DISCOVERY_PORT, 200, message)));
     }
 
     private void wireEvents() {
@@ -70,6 +87,7 @@ public class SecurityApiController {
         view.toggleServerButton.setOnAction(e -> {
             if (httpServer.isRunning()) {
                 httpServer.stop();
+                discovery.stop();
                 view.setServerState(false, -1, view.lanToggleCheck.isSelected());
                 statusCallback.accept("Scanner sync stopped", false);
             } else {
@@ -93,7 +111,7 @@ public class SecurityApiController {
             String nextKey = httpServer.rotateAccessToken();
             view.setServerState(httpServer.isRunning(), httpServer.getPort(),
                     view.lanToggleCheck.isSelected(), nextKey);
-            statusCallback.accept("Rotated pairing access key — re-pair mobile devices", false);
+            statusCallback.accept("Rotated the device pairing key — phones will rediscover this server", false);
         });
         view.launchScannerButton.setOnAction(e -> openScannerWindow());
     }
@@ -102,13 +120,20 @@ public class SecurityApiController {
         boolean allowLan = view.lanToggleCheck.isSelected();
         int port = httpServer.start(8085, allowLan);
         view.setServerState(true, port, allowLan, httpServer.getAccessToken());
+        // Only answer discovery probes when LAN devices are actually allowed in.
+        if (allowLan) {
+            discovery.start();
+        } else {
+            discovery.stop();
+        }
     }
 
     public void openScannerWindow() {
         if (!httpServer.isRunning()) {
             startServer();
         }
-        new HandheldScannerWindow(httpServer.getPort(), httpServer.getAccessToken(), productModel.getAll()).show();
+        // The scanner is just another API client, so it uses the signed-in user's session.
+        new HandheldScannerWindow(httpServer.getPort(), DesktopSession.token(), productModel.getAll()).show();
     }
 
     public void reload() {
@@ -120,6 +145,7 @@ public class SecurityApiController {
     }
 
     public void shutdown() {
+        discovery.stop();
         httpServer.stop();
     }
 }

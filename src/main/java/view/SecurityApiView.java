@@ -90,9 +90,9 @@ public class SecurityApiView {
             serverUrlTag.setText(resolvedUrl);
         }
         updateKeyMask();
-        drawPairingQr(running && !this.currentToken.isEmpty()
-                ? "{\"u\":\"" + resolvedUrl + "\",\"t\":\"" + this.currentToken + "\"}"
-                : null);
+        // The QR carries the address only. The phone still asks for a sign-in,
+        // so a photo of this screen is not a way into the data.
+        drawPairingQr(running ? "{\"u\":\"" + resolvedUrl + "\"}" : null);
         toggleServerButton.setText(running ? "Stop Scanner Sync" : "Start Scanner Sync");
     }
 
@@ -215,11 +215,11 @@ public class SecurityApiView {
         var card = new VBox(10,
                 new VBox(2, title, sub),
                 new HBox(8, UiFormat.fieldLabel("Status"), UiFormat.spacer(), serverStatusTag),
-                UiFormat.fieldLabel("Scan QR in mobile app to pair"),
+                UiFormat.fieldLabel("Scan QR in mobile app to find this server"),
                 qrBox,
-                UiFormat.fieldLabel("Pairing Access Key"),
+                UiFormat.fieldLabel("Device Pairing Key (Wi-Fi discovery)"),
                 keyRow,
-                UiFormat.fieldLabel("Endpoint (token-protected)"),
+                UiFormat.fieldLabel("Endpoint (sign-in required)"),
                 serverUrlTag,
                 lanToggleCheck,
                 toggleServerButton,

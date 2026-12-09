@@ -55,20 +55,11 @@ public class ProductModel {
                   making_date, expiry_date, cost_price, price, quantity, reorder_level, unit
                 )
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON DUPLICATE KEY UPDATE
-                  name = VALUES(name),
-                  category = VALUES(category),
-                  supplier_id = VALUES(supplier_id),
-                  warehouse_id = VALUES(warehouse_id),
-                  bin_location = VALUES(bin_location),
-                  making_date = VALUES(making_date),
-                  expiry_date = VALUES(expiry_date),
-                  cost_price = VALUES(cost_price),
-                  price = VALUES(price),
-                  quantity = VALUES(quantity),
-                  reorder_level = VALUES(reorder_level),
-                  unit = VALUES(unit)
-                """;
+                %s
+                """.formatted(db.upsertSuffix("id",
+                "name", "category", "supplier_id", "warehouse_id", "bin_location",
+                "making_date", "expiry_date", "cost_price", "price", "quantity",
+                "reorder_level", "unit"));
         try (var c = db.connect(); var ps = c.prepareStatement(sql)) {
             ps.setString(1, p.id());
             ps.setString(2, p.name());

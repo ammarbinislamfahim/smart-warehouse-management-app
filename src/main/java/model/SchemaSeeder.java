@@ -13,16 +13,21 @@ import java.time.LocalDateTime;
 import model.StockMovement.MovementType;
 
 /**
- * Initializes the schema and demo dataset in embedded H2 (MySQL compatibility mode)
- * when running offline without an external MariaDB/MySQL server.
+ * Builds the schema and demo dataset on first use. Covers embedded H2 (MySQL
+ * compatibility mode) for the offline desktop app, and Postgres for the hosted
+ * central server, which also starts out empty.
  */
-public final class H2DemoSeeder {
+public final class SchemaSeeder {
 
-    private H2DemoSeeder() {
+    private SchemaSeeder() {
     }
 
     public static void initializeIfEmpty(Connection c) throws SQLException {
-        createSchema(c);
+        initializeIfEmpty(c, false);
+    }
+
+    public static void initializeIfEmpty(Connection c, boolean postgres) throws SQLException {
+        createSchema(c, postgres);
         try (var st = c.createStatement();
              var rs = st.executeQuery("SELECT COUNT(*) FROM products")) {
             if (rs.next() && rs.getInt(1) > 0) {
@@ -47,7 +52,9 @@ public final class H2DemoSeeder {
         }
     }
 
-    private static void createSchema(Connection c) throws SQLException {
+    private static void createSchema(Connection c, boolean postgres) throws SQLException {
+        // Only difference between the two dialects here is how they spell auto-increment.
+        String autoId = postgres ? "BIGSERIAL PRIMARY KEY" : "BIGINT AUTO_INCREMENT PRIMARY KEY";
         try (Statement st = c.createStatement()) {
             st.execute("""
                     CREATE TABLE IF NOT EXISTS warehouses (
@@ -89,7 +96,7 @@ public final class H2DemoSeeder {
                     )""");
             st.execute("""
                     CREATE TABLE IF NOT EXISTS stock_movements (
-                      id              BIGINT       AUTO_INCREMENT PRIMARY KEY,
+                      id              %s,
                       product_id      VARCHAR(50)  NOT NULL,
                       warehouse_id    VARCHAR(50)  NULL,
                       movement_type   VARCHAR(30)  NOT NULL,
@@ -104,7 +111,7 @@ public final class H2DemoSeeder {
                       entry_hash      CHAR(64)     NOT NULL DEFAULT '',
                       CONSTRAINT fk_movements_product   FOREIGN KEY (product_id)   REFERENCES products(id)   ON DELETE CASCADE ON UPDATE CASCADE,
                       CONSTRAINT fk_movements_warehouse FOREIGN KEY (warehouse_id) REFERENCES warehouses(id) ON DELETE SET NULL ON UPDATE CASCADE
-                    )""");
+                    )""".formatted(autoId));
             st.execute("""
                     CREATE TABLE IF NOT EXISTS warehouse_orders (
                       id            VARCHAR(50)   PRIMARY KEY,
@@ -122,13 +129,61 @@ public final class H2DemoSeeder {
                     )""");
             st.execute("""
                     CREATE TABLE IF NOT EXISTS warehouse_order_items (
-                      id         BIGINT        AUTO_INCREMENT PRIMARY KEY,
+                      id         %s,
                       order_id   VARCHAR(50)   NOT NULL,
                       product_id VARCHAR(50)   NOT NULL,
                       quantity   INT           NOT NULL,
                       unit_price DECIMAL(10,2) NOT NULL,
                       CONSTRAINT fk_order_items_order   FOREIGN KEY (order_id)   REFERENCES warehouse_orders(id) ON DELETE CASCADE ON UPDATE CASCADE,
                       CONSTRAINT fk_order_items_product FOREIGN KEY (product_id) REFERENCES products(id)         ON DELETE RESTRICT ON UPDATE CASCADE
+                    )""".formatted(autoId));
+        }
+        ensureSyncTables(c);
+        ensureAuthTables(c);
+    }
+
+    /**
+     * Remembers which offline operations have already been applied, so a phone that
+     * retries a push after losing signal cannot record the same movement twice.
+     * Same SQL works on MySQL, H2 and Postgres, so no dialect flag is needed.
+     */
+    public static void ensureSyncTables(Connection c) throws SQLException {
+        try (Statement st = c.createStatement()) {
+            st.execute("""
+                    CREATE TABLE IF NOT EXISTS sync_applied_ops (
+                      op_id      VARCHAR(60)  PRIMARY KEY,
+                      device_id  VARCHAR(80)  NOT NULL DEFAULT '',
+                      op_kind    VARCHAR(40)  NOT NULL DEFAULT '',
+                      applied_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    )""");
+        }
+    }
+
+    /**
+     * The accounts people sign in with and the sessions handed out to their
+     * devices. Whichever server owns this database decides who may sign in, so
+     * the website, the desktop app and the phone all obey the same user list.
+     */
+    public static void ensureAuthTables(Connection c) throws SQLException {
+        try (Statement st = c.createStatement()) {
+            st.execute("""
+                    CREATE TABLE IF NOT EXISTS users (
+                      username      VARCHAR(40)  PRIMARY KEY,
+                      password_hash VARCHAR(255) NOT NULL,
+                      full_name     VARCHAR(100) NOT NULL DEFAULT '',
+                      role          VARCHAR(20)  NOT NULL DEFAULT 'STAFF',
+                      active        BOOLEAN      NOT NULL DEFAULT TRUE,
+                      created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                      last_login_at TIMESTAMP    NULL
+                    )""");
+            st.execute("""
+                    CREATE TABLE IF NOT EXISTS auth_sessions (
+                      token      VARCHAR(64)  PRIMARY KEY,
+                      username   VARCHAR(40)  NOT NULL,
+                      device_id  VARCHAR(80)  NOT NULL DEFAULT '',
+                      created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                      expires_at TIMESTAMP    NOT NULL,
+                      CONSTRAINT fk_sessions_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE ON UPDATE CASCADE
                     )""");
         }
     }

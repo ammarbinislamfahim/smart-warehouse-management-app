@@ -82,6 +82,38 @@ CREATE TABLE IF NOT EXISTS warehouse_order_items (
   CONSTRAINT fk_order_items_product FOREIGN KEY (product_id) REFERENCES products(id)         ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
+-- Tracks offline operations already applied, so a phone retrying a push after
+-- losing signal cannot record the same movement twice.
+CREATE TABLE IF NOT EXISTS sync_applied_ops (
+  op_id      VARCHAR(60)  PRIMARY KEY,
+  device_id  VARCHAR(80)  NOT NULL DEFAULT '',
+  op_kind    VARCHAR(40)  NOT NULL DEFAULT '',
+  applied_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- The people who can sign in, on the website, the desktop app or the phone.
+-- Passwords are stored as salted PBKDF2 hashes, never as readable text.
+CREATE TABLE IF NOT EXISTS users (
+  username      VARCHAR(40)  PRIMARY KEY,
+  password_hash VARCHAR(255) NOT NULL,
+  full_name     VARCHAR(100) NOT NULL DEFAULT '',
+  role          VARCHAR(20)  NOT NULL DEFAULT 'STAFF',
+  active        BOOLEAN      NOT NULL DEFAULT TRUE,
+  created_at    TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_login_at TIMESTAMP    NULL
+);
+
+-- One row per signed-in device. The token is what the browser cookie and the
+-- phone's X-Warehouse-Token header carry.
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  token      VARCHAR(64)  PRIMARY KEY,
+  username   VARCHAR(40)  NOT NULL,
+  device_id  VARCHAR(80)  NOT NULL DEFAULT '',
+  created_at TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  expires_at TIMESTAMP    NOT NULL,
+  CONSTRAINT fk_sessions_user FOREIGN KEY (username) REFERENCES users(username) ON DELETE CASCADE ON UPDATE CASCADE
+);
+
 -- Optional: create a dedicated MariaDB/MySQL app account with your chosen password
 -- CREATE USER IF NOT EXISTS 'warehouse_user'@'localhost' IDENTIFIED BY '<your-password>';
 -- GRANT ALL PRIVILEGES ON warehouse.* TO 'warehouse_user'@'localhost';

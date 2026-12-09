@@ -4,6 +4,7 @@ import java.util.function.BiConsumer;
 
 import javafx.scene.control.Alert;
 import javafx.scene.control.ButtonType;
+import model.DesktopSession;
 import model.ProductModel;
 import model.WarehouseLocation;
 import model.WarehouseModel;
@@ -69,7 +70,8 @@ public class WarehousesController {
         if (dest == null) {
             throw new IllegalArgumentException("Select a destination warehouse hub");
         }
-        productModel.transferWarehouse(product.id(), dest.id(), view.transferReasonField.getText(), "Operations");
+        productModel.transferWarehouse(product.id(), dest.id(), view.transferReasonField.getText(),
+                DesktopSession.operatorName());
         view.transferReasonField.clear();
         onDataChanged.run();
         statusCallback.accept("Transferred " + product.id() + " to " + dest.id(), false);

@@ -1,0 +1,44 @@
+# Pings the central server so the free host does not put it to sleep.
+#
+# The ping has to come from outside: when the host suspends the container, any
+# timer inside the app is suspended with it, so the app cannot wake itself.
+#
+# Setup: add a repository secret named SERVER_URL, e.g.
+#   https://warehouse-central.onrender.com
+#
+# GitHub's scheduled runs are best-effort and can be 5-15 minutes late, and
+# GitHub disables schedules on repos with no activity for 60 days. For a demo
+# you care about, add a second pinger at cron-job.org as a backup.
+
+name: Keep central server awake
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping /healthz
+        env:
+          SERVER_URL: ${{ secrets.SERVER_URL }}
+        run: |
+          if [ -z "$SERVER_URL" ]; then
+            echo "SERVER_URL secret is not set yet - nothing to ping."
+            exit 0
+          fi
+          # A sleeping free instance can take ~40s to wake, so allow a long
+          # timeout and retry twice before calling it a failure.
+          for attempt in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 90 "$SERVER_URL/healthz" || echo "000")
+            echo "attempt $attempt: HTTP $code"
+            if [ "$code" = "200" ]; then
+              echo "Server is awake."
+              exit 0
+            fi
+            sleep 20
+          done
+          echo "Server did not answer with 200 after 3 attempts."
+          exit 1

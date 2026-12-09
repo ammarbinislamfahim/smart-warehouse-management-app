@@ -13,7 +13,6 @@ import java.net.NetworkInterface;
 import java.net.SocketException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.time.LocalDate;
 import java.time.LocalTime;
@@ -32,7 +31,11 @@ import model.StockMovement.MovementType;
 
 /**
  * Embedded pure-Java REST API server (jdk.httpserver) enabling real-time
- * multi-terminal Android & desktop HTTP sync with MariaDB/H2 and live desktop dashboard updates.
+ * multi-terminal Android &amp; desktop HTTP sync with MariaDB/H2 and live desktop dashboard updates.
+ *
+ * Every data endpoint needs a session token from POST /api/login, so the server
+ * always knows which user is asking. The operator recorded against a saved
+ * movement or order is taken from that session, never from the request body.
  */
 public class WarehouseHttpServer {
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
@@ -47,12 +50,14 @@ public class WarehouseHttpServer {
         String produce();
     }
 
+    /** Every mutation gets the signed-in user, so it can stamp the real operator. */
     @FunctionalInterface
     private interface PostHandler {
-        String handle(String body);
+        String handle(Map<String, Object> body, UserAccount user);
     }
 
     private final Database db;
+    private final AuthService auth;
     private final ProductModel productModel;
     private final OrderModel orderModel;
     private final StockMovementModel movementModel;
@@ -64,7 +69,7 @@ public class WarehouseHttpServer {
     private HttpServer server;
     private int port = -1;
     private boolean lanEnabled = false;
-    private volatile String accessToken = generateToken();
+    private volatile String accessToken = resolveInitialToken();
 
     public WarehouseHttpServer(
             Database db,
@@ -89,6 +94,7 @@ public class WarehouseHttpServer {
             Runnable onDataMutated
     ) {
         this.db = db;
+        this.auth = new AuthService(db);
         this.productModel = productModel;
         this.orderModel = orderModel;
         this.movementModel = movementModel;
@@ -115,6 +121,10 @@ public class WarehouseHttpServer {
         this.lanEnabled = allowLan;
         port = server.getAddress().getPort();
 
+        server.createContext("/api/login", this::handleLogin);
+        server.createContext("/api/logout", this::handleLogout);
+        server.createContext("/api/me", this::handleMe);
+        server.createContext("/api/password", this::handlePasswordChange);
         server.createContext("/api/health", ex -> handleGet(ex, this::healthJson));
         server.createContext("/api/snapshot", ex -> handleGet(ex, this::snapshotJson));
         server.createContext("/api/products/save", ex -> handlePost(ex, this::saveProductPost, true));
@@ -136,11 +146,22 @@ public class WarehouseHttpServer {
         server.createContext("/api/autopilot", ex -> handlePost(ex, this::runAutoPilotPost, true));
         server.createContext("/api/analytics", ex -> handleGet(ex, this::analyticsJson));
         server.createContext("/api/scan", this::handleScan);
+        server.createContext("/api/sync/push", this::handleSyncPush);
+        server.createContext("/healthz", this::handleHealthz);
 
+        ensureSupportTables();
         server.setExecutor(Executors.newFixedThreadPool(4));
         server.start();
         log("SYSTEM", "/api/*", 200, "Server listening on http://" + host + ":" + port);
         return port;
+    }
+
+    /** Lets the web UI attach its pages to this same server and port. */
+    public synchronized void addHandler(String path, com.sun.net.httpserver.HttpHandler handler) {
+        if (server == null) {
+            throw new IllegalStateException("Start the server before adding handlers");
+        }
+        server.createContext(path, handler);
     }
 
     public synchronized void stop() {
@@ -164,13 +185,22 @@ public class WarehouseHttpServer {
         return port;
     }
 
+    /** The sign-in service backing this server, shared with the website. */
+    public AuthService getAuth() {
+        return auth;
+    }
+
+    /**
+     * The device pairing key. It only proves a phone is running our app during
+     * Wi-Fi discovery; it does not open any data, because that needs a sign-in.
+     */
     public String getAccessToken() {
         return accessToken;
     }
 
     public synchronized String rotateAccessToken() {
         accessToken = generateToken();
-        log("SECURITY", "/api/*", 200, "Rotated server pairing access key");
+        log("SECURITY", "/api/*", 200, "Rotated device pairing key");
         return accessToken;
     }
 
@@ -182,22 +212,53 @@ public class WarehouseHttpServer {
         return sb.toString();
     }
 
-    private boolean checkAuthorized(HttpExchange ex) throws IOException {
-        String hdr = ex.getRequestHeaders().getFirst("X-Warehouse-Token");
-        if (hdr == null) {
-            String auth = ex.getRequestHeaders().getFirst("Authorization");
-            if (auth != null && auth.startsWith("Bearer ")) {
-                hdr = auth.substring(7).trim();
+    /**
+     * The hosted server needs the same key after every restart, otherwise every
+     * phone would be locked out whenever the free host recycles the container.
+     * The desktop has no WAREHOUSE_TOKEN set, so it keeps a fresh random key.
+     */
+    private static String resolveInitialToken() {
+        String fromEnv = System.getenv("WAREHOUSE_TOKEN");
+        return (fromEnv != null && !fromEnv.isBlank()) ? fromEnv.trim() : generateToken();
+    }
+
+    /**
+     * Identifies the caller from its session token. Replies 401 and returns null
+     * when nobody is signed in, which tells the app to show its login screen.
+     */
+    private UserAccount requireUser(HttpExchange ex) throws IOException {
+        var user = auth.userForToken(requestToken(ex));
+        if (user.isPresent()) {
+            return user.get();
+        }
+        sendJson(ex, 401, "{\"error\":\"Sign in required: no valid session for this device\"}",
+                "Unauthorized - no valid session");
+        return null;
+    }
+
+    /** Admin-only endpoints call this instead. */
+    private UserAccount requireAdmin(HttpExchange ex) throws IOException {
+        UserAccount user = requireUser(ex);
+        if (user == null) {
+            return null;
+        }
+        if (!user.isAdmin()) {
+            sendJson(ex, 403, "{\"error\":\"Only an administrator can do that\"}",
+                    user.username() + " is not an administrator");
+            return null;
+        }
+        return user;
+    }
+
+    private static String requestToken(HttpExchange ex) {
+        String header = ex.getRequestHeaders().getFirst("X-Warehouse-Token");
+        if (header == null) {
+            String authHeader = ex.getRequestHeaders().getFirst("Authorization");
+            if (authHeader != null && authHeader.startsWith("Bearer ")) {
+                header = authHeader.substring(7);
             }
         }
-        String expected = this.accessToken;
-        if (hdr != null && MessageDigest.isEqual(
-                hdr.trim().getBytes(StandardCharsets.UTF_8),
-                expected.getBytes(StandardCharsets.UTF_8))) {
-            return true;
-        }
-        sendJson(ex, 401, "{\"error\":\"Unauthorized: pair device or enter valid access key\"}", "Unauthorized");
-        return false;
+        return header == null ? "" : header.trim();
     }
 
     public static List<String> detectLanIpv4Addresses() {
@@ -231,7 +292,8 @@ public class WarehouseHttpServer {
     }
 
     private void handleGet(HttpExchange ex, JsonProducer producer) throws IOException {
-        if (!checkAuthorized(ex)) {
+        UserAccount user = requireUser(ex);
+        if (user == null) {
             return;
         }
         if (!"GET".equalsIgnoreCase(ex.getRequestMethod())) {
@@ -240,14 +302,15 @@ public class WarehouseHttpServer {
         }
         try {
             String json = producer.produce();
-            sendJson(ex, 200, json, "OK");
+            sendJson(ex, 200, json, user.username() + ": OK");
         } catch (RuntimeException e) {
             sendJson(ex, 500, "{\"error\":" + q(e.getMessage()) + "}", e.getMessage());
         }
     }
 
     private void handlePost(HttpExchange ex, PostHandler handler, boolean mutates) throws IOException {
-        if (!checkAuthorized(ex)) {
+        UserAccount user = requireUser(ex);
+        if (user == null) {
             return;
         }
         if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
@@ -256,11 +319,11 @@ public class WarehouseHttpServer {
         }
         try {
             String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-            String json = handler.handle(body);
+            String json = handler.handle(MiniJson.parseObject(body), user);
             if (mutates && onDataMutated != null) {
                 onDataMutated.run();
             }
-            sendJson(ex, 200, json, "OK");
+            sendJson(ex, 200, json, user.username() + ": OK");
         } catch (IllegalArgumentException e) {
             sendJson(ex, 400, "{\"error\":" + q(e.getMessage()) + "}", e.getMessage());
         } catch (RuntimeException e) {
@@ -268,8 +331,272 @@ public class WarehouseHttpServer {
         }
     }
 
+    // ---------- Sign in ----------
+
+    /**
+     * The only endpoint that takes a password. On success the device gets a
+     * session token to send with every later request, so the password itself is
+     * never stored on the device or repeated over the network.
+     */
+    private void handleLogin(HttpExchange ex) throws IOException {
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"error\":\"Use POST /api/login\"}", "Method not allowed");
+            return;
+        }
+        String username = "";
+        try {
+            var body = MiniJson.parseObject(readBody(ex));
+            username = MiniJson.str(body, "username").trim();
+            var session = auth.login(
+                    username,
+                    MiniJson.str(body, "password"),
+                    MiniJson.str(body, "deviceId", "unknown-device"));
+            String json = "{\"ok\":true,\"token\":" + q(session.token())
+                    + ",\"username\":" + q(session.user().username())
+                    + ",\"fullName\":" + q(session.user().displayName())
+                    + ",\"role\":" + q(session.user().role().name())
+                    + ",\"expiresAt\":" + q(session.expiresAt().toString()) + "}";
+            sendJson(ex, 200, json, "Signed in: " + session.user().username()
+                    + " (" + session.user().role() + ")");
+        } catch (IllegalArgumentException e) {
+            // 401 rather than 400: the request was fine, the credentials were not.
+            sendJson(ex, 401, "{\"error\":" + q(e.getMessage()) + "}",
+                    "Failed sign-in attempt for '" + username + "': " + e.getMessage());
+        } catch (RuntimeException e) {
+            sendJson(ex, 500, "{\"error\":" + q(e.getMessage()) + "}", e.getMessage());
+        }
+    }
+
+    private void handleLogout(HttpExchange ex) throws IOException {
+        String token = requestToken(ex);
+        var user = auth.userForToken(token);
+        auth.logout(token);
+        sendJson(ex, 200, "{\"ok\":true}",
+                user.map(u -> "Signed out: " + u.username()).orElse("Signed out unknown session"));
+    }
+
+    /** Lets a device confirm its saved token is still good and whose it is. */
+    private void handleMe(HttpExchange ex) throws IOException {
+        UserAccount user = requireUser(ex);
+        if (user == null) {
+            return;
+        }
+        String json = "{\"username\":" + q(user.username())
+                + ",\"fullName\":" + q(user.displayName())
+                + ",\"role\":" + q(user.role().name())
+                + ",\"active\":" + user.active() + "}";
+        sendJson(ex, 200, json, "Session check: " + user.username());
+    }
+
+    private void handlePasswordChange(HttpExchange ex) throws IOException {
+        UserAccount user = requireUser(ex);
+        if (user == null) {
+            return;
+        }
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"error\":\"Use POST /api/password\"}", "Method not allowed");
+            return;
+        }
+        try {
+            var body = MiniJson.parseObject(readBody(ex));
+            auth.changeOwnPassword(user.username(),
+                    MiniJson.str(body, "currentPassword"),
+                    MiniJson.str(body, "newPassword"));
+            sendJson(ex, 200, "{\"ok\":true}", user.username() + " changed their password");
+        } catch (IllegalArgumentException e) {
+            sendJson(ex, 400, "{\"error\":" + q(e.getMessage()) + "}", e.getMessage());
+        } catch (RuntimeException e) {
+            sendJson(ex, 500, "{\"error\":" + q(e.getMessage()) + "}", e.getMessage());
+        }
+    }
+
+    private static String readBody(HttpExchange ex) throws IOException {
+        return new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+    }
+
+    /**
+     * Open endpoint for uptime pings and "can I reach a server?" probes.
+     * Returns no warehouse data, so it needs no pairing key. It does touch the
+     * database, which also keeps the hosted Postgres awake between requests.
+     */
+    private void handleHealthz(HttpExchange ex) throws IOException {
+        boolean dbUp = db.isConnected();
+        String json = "{\"status\":" + q(dbUp ? "ok" : "degraded")
+                + ",\"database\":" + dbUp
+                + ",\"server\":" + q(serverName()) + "}";
+        // Deliberately not logged: a keepalive ping every 10 minutes would bury the API log.
+        respond(ex, dbUp ? 200 : 503, json);
+    }
+
+    /**
+     * Applies a batch of operations a device queued while it was offline.
+     * Each op carries a client-generated opId; an opId already in sync_applied_ops
+     * is skipped and still reported as applied, so a retried push is harmless.
+     */
+    private void handleSyncPush(HttpExchange ex) throws IOException {
+        UserAccount user = requireUser(ex);
+        if (user == null) {
+            return;
+        }
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            sendJson(ex, 405, "{\"error\":\"Use POST /api/sync/push\"}", "Method not allowed");
+            return;
+        }
+        try {
+            String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            var root = MiniJson.parseObject(body);
+            String deviceId = MiniJson.str(root, "deviceId", "unknown-device");
+            var ops = MiniJson.arrayOfObjects(root.get("ops"));
+            var handlers = mutationHandlers();
+
+            var applied = new ArrayList<String>();
+            var rejected = new ArrayList<String>();
+            int changed = 0;
+
+            for (var op : ops) {
+                String opId = MiniJson.str(op, "opId").trim();
+                String kind = MiniJson.str(op, "kind").trim();
+                if (opId.isEmpty()) {
+                    rejected.add("{\"opId\":\"\",\"error\":" + q("Missing opId") + "}");
+                    continue;
+                }
+                if (alreadyApplied(opId)) {
+                    applied.add(opId);
+                    continue;
+                }
+                PostHandler handler = handlers.get(kind);
+                if (handler == null) {
+                    rejected.add("{\"opId\":" + q(opId) + ",\"error\":" + q("Unknown op kind: " + kind) + "}");
+                    continue;
+                }
+                @SuppressWarnings("unchecked")
+                Map<String, Object> payload = op.get("payload") instanceof Map<?, ?> m
+                        ? (Map<String, Object>) m
+                        : Map.of();
+                try {
+                    handler.handle(payload, user);
+                    markApplied(opId, deviceId, kind);
+                    applied.add(opId);
+                    changed++;
+                } catch (RuntimeException opError) {
+                    // One bad op must not block the rest of the queue.
+                    String msg = opError.getMessage() == null ? opError.toString() : opError.getMessage();
+                    rejected.add("{\"opId\":" + q(opId) + ",\"error\":" + q(msg) + "}");
+                    markApplied(opId, deviceId, kind);
+                }
+            }
+
+            if (changed > 0 && onDataMutated != null) {
+                onDataMutated.run();
+            }
+            var appliedJson = new StringBuilder("[");
+            for (int i = 0; i < applied.size(); i++) {
+                if (i > 0) appliedJson.append(',');
+                appliedJson.append(q(applied.get(i)));
+            }
+            appliedJson.append(']');
+            var rejectedJson = new StringBuilder("[");
+            for (int i = 0; i < rejected.size(); i++) {
+                if (i > 0) rejectedJson.append(',');
+                rejectedJson.append(rejected.get(i));
+            }
+            rejectedJson.append(']');
+            String resp = "{\"ok\":true,\"applied\":" + appliedJson
+                    + ",\"rejected\":" + rejectedJson + ",\"appliedCount\":" + applied.size() + "}";
+            sendJson(ex, 200, resp, user.username() + "@" + deviceId + " pushed " + ops.size()
+                    + " queued op(s): " + applied.size() + " applied, " + rejected.size() + " rejected");
+        } catch (IllegalArgumentException e) {
+            sendJson(ex, 400, "{\"error\":" + q(e.getMessage()) + "}", e.getMessage());
+        } catch (RuntimeException e) {
+            sendJson(ex, 500, "{\"error\":" + q(e.getMessage()) + "}", e.getMessage());
+        }
+    }
+
+    /** Op kind -> the same handler the matching REST endpoint uses. */
+    private Map<String, PostHandler> mutationHandlers() {
+        var m = new LinkedHashMap<String, PostHandler>();
+        m.put("product.save", this::saveProductPost);
+        m.put("product.delete", this::deleteProductPost);
+        m.put("product.transfer", this::transferProductPost);
+        m.put("order.save", this::saveOrderPost);
+        m.put("order.fulfill", this::fulfillOrderPost);
+        m.put("order.cancel", this::cancelOrderPost);
+        m.put("movement.record", this::recordMovementPost);
+        m.put("supplier.save", this::saveSupplierPost);
+        m.put("supplier.delete", this::deleteSupplierPost);
+        m.put("warehouse.save", this::saveWarehousePost);
+        m.put("warehouse.delete", this::deleteWarehousePost);
+        return m;
+    }
+
+    /**
+     * Creates the sync and user tables if they are missing and makes sure there
+     * is an administrator to sign in as. Needed because a plain MariaDB install
+     * only has whatever schema.sql created.
+     */
+    private void ensureSupportTables() {
+        try (var c = db.connect()) {
+            SchemaSeeder.ensureSyncTables(c);
+            SchemaSeeder.ensureAuthTables(c);
+        } catch (Exception e) {
+            log("SYSTEM", "/api/login", 500, "Could not prepare the user tables: " + e.getMessage());
+            return;
+        }
+        try {
+            auth.purgeExpiredSessions();
+            UserAccount admin = auth.ensureDefaultAdmin();
+            if (admin != null) {
+                log("SECURITY", "/api/login", 200, "Created first administrator '" + admin.username() + "'");
+            }
+            if (auth.isUsingDefaultAdminPassword()) {
+                log("SECURITY", "/api/login", 200,
+                        "Warning: admin is still on the default password - set ADMIN_PASSWORD or change it on the website");
+            }
+        } catch (RuntimeException e) {
+            log("SYSTEM", "/api/login", 500, "Could not prepare the administrator account: " + e.getMessage());
+        }
+    }
+
+    private boolean alreadyApplied(String opId) {
+        try (var c = db.connect();
+             var ps = c.prepareStatement("SELECT 1 FROM sync_applied_ops WHERE op_id = ?")) {
+            ps.setString(1, opId);
+            try (var rs = ps.executeQuery()) {
+                return rs.next();
+            }
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void markApplied(String opId, String deviceId, String kind) {
+        try (var c = db.connect();
+             var ps = c.prepareStatement(
+                     "INSERT INTO sync_applied_ops (op_id, device_id, op_kind) VALUES (?, ?, ?)")) {
+            ps.setString(1, opId);
+            ps.setString(2, deviceId);
+            ps.setString(3, kind);
+            ps.executeUpdate();
+        } catch (Exception ignored) {
+            // A duplicate here just means another thread recorded it first.
+        }
+    }
+
+    private static String serverName() {
+        String name = System.getenv("WAREHOUSE_SERVER_NAME");
+        if (name != null && !name.isBlank()) {
+            return name.trim();
+        }
+        try {
+            return InetAddress.getLocalHost().getHostName();
+        } catch (Exception e) {
+            return "warehouse-server";
+        }
+    }
+
     private void handleScan(HttpExchange ex) throws IOException {
-        if (!checkAuthorized(ex)) {
+        UserAccount user = requireUser(ex);
+        if (user == null) {
             return;
         }
         if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
@@ -277,13 +604,13 @@ public class WarehouseHttpServer {
             return;
         }
         try {
-            String body = new String(ex.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            String body = readBody(ex);
             var params = parsePayload(body);
             String sku = params.getOrDefault("sku", "").trim();
             String typeStr = params.getOrDefault("type", "RECEIPT").trim();
             String qtyStr = params.getOrDefault("qty", "0").trim();
             String ref = params.getOrDefault("ref", "SCAN-REMOTE").trim();
-            String operator = params.getOrDefault("operator", "Handheld-Scanner").trim();
+            String operator = user.displayName();
 
             if (sku.isEmpty()) {
                 throw new IllegalArgumentException("Missing required 'sku'");
@@ -309,8 +636,7 @@ public class WarehouseHttpServer {
 
     // ---------- Mutation Handlers ----------
 
-    private String saveProductPost(String body) {
-        var obj = MiniJson.parseObject(body);
+    private String saveProductPost(Map<String, Object> obj, UserAccount user) {
         Product p = new Product(
                 MiniJson.str(obj, "id"),
                 MiniJson.str(obj, "name"),
@@ -334,27 +660,24 @@ public class WarehouseHttpServer {
         return "{\"ok\":true,\"id\":" + q(p.id()) + "}";
     }
 
-    private String deleteProductPost(String body) {
-        var obj = MiniJson.parseObject(body);
+    private String deleteProductPost(Map<String, Object> obj, UserAccount user) {
         String id = MiniJson.str(obj, "id").trim();
         if (id.isEmpty()) throw new IllegalArgumentException("Product ID is required");
         boolean removed = productModel.remove(id);
         return "{\"ok\":" + removed + "}";
     }
 
-    private String transferProductPost(String body) {
-        var obj = MiniJson.parseObject(body);
+    private String transferProductPost(Map<String, Object> obj, UserAccount user) {
         productModel.transferWarehouse(
                 MiniJson.str(obj, "productId"),
                 MiniJson.str(obj, "warehouseId"),
                 MiniJson.str(obj, "reason"),
-                MiniJson.str(obj, "operator", "Android-Ops")
+                user.displayName()
         );
         return "{\"ok\":true}";
     }
 
-    private String saveOrderPost(String body) {
-        var obj = MiniJson.parseObject(body);
+    private String saveOrderPost(Map<String, Object> obj, UserAccount user) {
         String id = MiniJson.str(obj, "id").trim();
         if (MiniJson.bool(obj, "createOnly", false) && orderModel.exists(id)) {
             throw new IllegalArgumentException("Order ID '" + id + "' already exists");
@@ -387,35 +710,30 @@ public class WarehouseHttpServer {
         return "{\"ok\":true,\"id\":" + q(order.id()) + "}";
     }
 
-    private String fulfillOrderPost(String body) {
-        var obj = MiniJson.parseObject(body);
+    private String fulfillOrderPost(Map<String, Object> obj, UserAccount user) {
         String id = MiniJson.str(obj, "id").trim();
-        String op = MiniJson.str(obj, "operator", "Android-Ops");
-        orderModel.fulfillOrder(id, op);
+        orderModel.fulfillOrder(id, user.displayName());
         return "{\"ok\":true}";
     }
 
-    private String cancelOrderPost(String body) {
-        var obj = MiniJson.parseObject(body);
+    private String cancelOrderPost(Map<String, Object> obj, UserAccount user) {
         orderModel.cancelOrder(MiniJson.str(obj, "id").trim());
         return "{\"ok\":true}";
     }
 
-    private String recordMovementPost(String body) {
-        var obj = MiniJson.parseObject(body);
+    private String recordMovementPost(Map<String, Object> obj, UserAccount user) {
         var saved = movementModel.recordMovement(
                 MiniJson.str(obj, "productId"),
                 MovementType.fromString(MiniJson.str(obj, "type")),
                 MiniJson.intVal(obj, "amount", 0),
                 MiniJson.str(obj, "referenceNo"),
                 MiniJson.str(obj, "reason"),
-                MiniJson.str(obj, "createdBy", "Android-Ops")
+                user.displayName()
         );
         return "{\"ok\":true,\"id\":" + saved.id() + ",\"after\":" + saved.quantityAfter() + "}";
     }
 
-    private String saveSupplierPost(String body) {
-        var obj = MiniJson.parseObject(body);
+    private String saveSupplierPost(Map<String, Object> obj, UserAccount user) {
         Supplier s = new Supplier(
                 MiniJson.str(obj, "id"),
                 MiniJson.str(obj, "name"),
@@ -433,14 +751,12 @@ public class WarehouseHttpServer {
         return "{\"ok\":true,\"id\":" + q(s.id()) + "}";
     }
 
-    private String deleteSupplierPost(String body) {
-        var obj = MiniJson.parseObject(body);
+    private String deleteSupplierPost(Map<String, Object> obj, UserAccount user) {
         boolean ok = supplierModel.remove(MiniJson.str(obj, "id").trim());
         return "{\"ok\":" + ok + "}";
     }
 
-    private String saveWarehousePost(String body) {
-        var obj = MiniJson.parseObject(body);
+    private String saveWarehousePost(Map<String, Object> obj, UserAccount user) {
         WarehouseLocation w = new WarehouseLocation(
                 MiniJson.str(obj, "id"),
                 MiniJson.str(obj, "name"),
@@ -456,14 +772,12 @@ public class WarehouseHttpServer {
         return "{\"ok\":true,\"id\":" + q(w.id()) + "}";
     }
 
-    private String deleteWarehousePost(String body) {
-        var obj = MiniJson.parseObject(body);
+    private String deleteWarehousePost(Map<String, Object> obj, UserAccount user) {
         boolean ok = warehouseModel.remove(MiniJson.str(obj, "id").trim());
         return "{\"ok\":" + ok + "}";
     }
 
-    private String runAutoPilotPost(String body) {
-        var obj = MiniJson.parseObject(body);
+    private String runAutoPilotPost(Map<String, Object> obj, UserAccount user) {
         boolean autoPo = MiniJson.bool(obj, "executeAutoPo", true);
         boolean quarantine = MiniJson.bool(obj, "quarantineExpired", true);
         var report = AutoPilotEngine.run(autoPo, quarantine, productModel, orderModel, movementModel, supplierModel);
@@ -646,13 +960,17 @@ public class WarehouseHttpServer {
     }
 
     private void sendJson(HttpExchange ex, int status, String json, String logDetail) throws IOException {
+        respond(ex, status, json);
+        log(ex.getRequestMethod(), ex.getRequestURI().getPath(), status, logDetail);
+    }
+
+    private void respond(HttpExchange ex, int status, String json) throws IOException {
         byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
         ex.getResponseHeaders().set("Content-Type", "application/json; charset=utf-8");
         ex.sendResponseHeaders(status, bytes.length);
         try (OutputStream os = ex.getResponseBody()) {
             os.write(bytes);
         }
-        log(ex.getRequestMethod(), ex.getRequestURI().getPath(), status, logDetail);
     }
 
     private void log(String method, String path, int status, String detail) {

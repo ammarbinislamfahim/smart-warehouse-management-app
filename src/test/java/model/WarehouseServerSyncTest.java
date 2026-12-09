@@ -2,7 +2,6 @@ package model;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
 import java.math.BigDecimal;
@@ -56,18 +55,32 @@ public class WarehouseServerSyncTest {
 
         var server = new WarehouseHttpServer(db, pm, om, mm, sm, wm, entry -> {}, () -> {});
         int port = server.start(0, false);
-        String token = server.getAccessToken();
-        assertFalse(token.isEmpty());
         try {
             HttpClient http = HttpClient.newHttpClient();
             String base = "http://127.0.0.1:" + port;
+
+            // The device pairing key is not a data credential: only a sign-in opens the API
+            assertEquals(401, get(http, base + "/api/health", server.getAccessToken()).statusCode());
+
+            // Wrong password is refused, and hands back no token
+            assertEquals(401, post(http, base + "/api/login", "",
+                    "{\"username\":\"admin\",\"password\":\"not-the-password\"}").statusCode());
+
+            // Signing in returns a session token for every later request
+            var loginResp = post(http, base + "/api/login", "",
+                    "{\"username\":\"admin\",\"password\":\"warehouse123\",\"deviceId\":\"junit\"}");
+            assertEquals("Login failed: " + loginResp.body(), 200, loginResp.statusCode());
+            var login = MiniJson.parseObject(loginResp.body());
+            String token = MiniJson.str(login, "token");
+            assertFalse(token.isEmpty());
+            assertEquals("ADMIN", MiniJson.str(login, "role"));
 
             // Missing or invalid token is rejected with 401 Unauthorized
             assertEquals(401, get(http, base + "/api/snapshot", "").statusCode());
             assertEquals(401, get(http, base + "/api/health", "WRONGKEY").statusCode());
             assertEquals(401, post(http, base + "/api/scan", "WRONGKEY", "{\"sku\":\"P001\",\"type\":\"RECEIPT\",\"qty\":1}").statusCode());
 
-            // Snapshot returns full relational state with valid pairing token
+            // Snapshot returns full relational state once signed in
             var snapResp = get(http, base + "/api/snapshot", token);
             assertEquals(200, snapResp.statusCode());
             var snap = MiniJson.parseObject(snapResp.body());
@@ -146,11 +159,13 @@ public class WarehouseServerSyncTest {
             assertEquals(200, post(http, base + "/api/warehouses/delete", token, "{\"id\":\"WH-TMP\"}").statusCode());
             assertTrue(mm.verifyLedgerIntegrity().valid());
 
-            // Rotate access token revokes old token immediately
-            String rotated = server.rotateAccessToken();
-            assertNotEquals(token, rotated);
+            // The ledger credits the signed-in user, not whatever the request body claimed
+            assertTrue(mm.getRecent(40).stream()
+                    .anyMatch(m -> "Warehouse Administrator".equals(m.createdBy())));
+
+            // Signing out ends the session straight away
+            assertEquals(200, post(http, base + "/api/logout", token, "{}").statusCode());
             assertEquals(401, get(http, base + "/api/health", token).statusCode());
-            assertEquals(200, get(http, base + "/api/health", rotated).statusCode());
         } finally {
             server.stop();
         }

@@ -51,11 +51,110 @@ public class WarehouseRepository implements AutoPilotEngine.WarehouseOps {
     private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor();
     private final WarehouseDbHelper helper;
     private final RemoteWarehouseClient remote;
+    private final LocalAuth localAuth;
+    private final Outbox outbox;
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private volatile String lastSyncNote = "Not synced yet";
 
     public WarehouseRepository(Context context) {
         this.helper = new WarehouseDbHelper(context);
         this.remote = new RemoteWarehouseClient(context);
+        this.localAuth = new LocalAuth(context);
+        this.outbox = new Outbox(helper);
+    }
+
+    // ---------- Signing in ----------
+
+    /** True once somebody has signed in on this phone, online or from the cache. */
+    public boolean isSignedIn() {
+        return localAuth.cachedProfile() != null;
+    }
+
+    public LocalAuth.Profile signedInUser() {
+        LocalAuth.Profile fromSession = remote.sessionProfile();
+        return fromSession != null ? fromSession : localAuth.cachedProfile();
+    }
+
+    /** The name this phone writes into the stock ledger. */
+    public String operatorName() {
+        LocalAuth.Profile user = signedInUser();
+        return user == null ? "Android-Ops" : user.displayName();
+    }
+
+    /** True when we have a session the server will accept, not just a cached login. */
+    public boolean hasServerSession() {
+        return remote.hasSessionToken();
+    }
+
+    /**
+     * Signs in. Looks for a server first; if one answers, the username and
+     * password go to it and the result is cached so the next sign-in also works
+     * offline. With no server reachable, the cached hash is used instead and the
+     * phone starts in offline mode with its queue intact.
+     *
+     * The callback gets a short description of how the sign-in was done.
+     */
+    public void signInAsync(String username, String password, SyncCallback<String> callback) {
+        IO_EXECUTOR.execute(() -> {
+            ServerLocator.Endpoint found = ServerLocator.discover(remote);
+            if (found != null) {
+                try {
+                    LocalAuth.Profile profile = remote.login(found.url(), username, password);
+                    localAuth.rememberForOffline(profile.username(), profile.fullName(),
+                            profile.role(), password);
+                    remote.setAutoConnectEnabled(true);
+                    try {
+                        drainAndRefresh();
+                    } catch (Exception syncProblem) {
+                        // Signed in; the data catch-up can wait for the next sync.
+                        lastSyncNote = "Signed in, sync pending: " + describe(syncProblem);
+                    }
+                    postResult(callback, "Signed in on " + found.source(), null);
+                    return;
+                } catch (IllegalArgumentException refused) {
+                    // The server itself said no, so the cached password is no help.
+                    postResult(callback, null, refused);
+                    return;
+                } catch (Exception offlineish) {
+                    // Reached the server a moment ago but cannot now: fall through.
+                    lastSyncNote = "Could not reach the server: " + describe(offlineish);
+                }
+            }
+
+            LocalAuth.Profile cached = localAuth.verifyOffline(username, password);
+            if (cached == null) {
+                postResult(callback, null, new IllegalArgumentException(
+                        localAuth.hasOfflineCredentials()
+                                ? "No connection, and that is not the password this phone remembers"
+                                : "No server reachable. The first sign-in on this phone needs a connection."));
+                return;
+            }
+            remote.clearSession();
+            lastSyncNote = "Signed in offline - changes will upload when a server is back";
+            postResult(callback, "Signed in offline", null);
+        });
+    }
+
+    /** Signs out and forgets the cached password, so the next sign-in needs a server. */
+    public void signOutAsync(SyncCallback<Void> callback) {
+        IO_EXECUTOR.execute(() -> {
+            remote.logout();
+            localAuth.clear();
+            remote.setAutoConnectEnabled(false);
+            lastSyncNote = "Signed out";
+            postResult(callback, null, null);
+        });
+    }
+
+    /**
+     * Called when the server rejects our token: the session expired or an
+     * administrator disabled the account. Queued work is kept, because it still
+     * belongs to this phone and uploads after the next successful sign-in.
+     */
+    private void handleExpiredSession() {
+        remote.clearSession();
+        localAuth.clear();
+        lastSyncNote = "Signed out by the server - please sign in again";
     }
 
     public boolean isServerMode() {
@@ -70,27 +169,95 @@ public class WarehouseRepository implements AutoPilotEngine.WarehouseOps {
         return remote.getServerToken();
     }
 
+    /** How many writes are still waiting to reach the server. */
+    public int pendingSyncCount() {
+        return outbox.count();
+    }
+
+    /** Short description of the last sync attempt, for the status line. */
+    public String lastSyncNote() {
+        return lastSyncNote;
+    }
+
+    public boolean isAutoConnectEnabled() {
+        return remote.isAutoConnectEnabled();
+    }
+
+    /** "Work offline": stops auto-connect until the user asks to reconnect. */
     public void disconnectServer() {
         remote.setServerConfig(remote.getServerUrl(), remote.getServerToken(), false);
+        remote.setAutoConnectEnabled(false);
+        lastSyncNote = "Working offline by choice";
     }
 
+    /**
+     * Looks for a server and syncs, with no input from the user. Called when the
+     * app starts and again whenever the network comes back.
+     *
+     * The callback receives where we connected ("central cloud server"), or null
+     * if nothing was found, which is not an error: the app just stays offline.
+     */
+    public void autoConnectAsync(SyncCallback<String> callback) {
+        if (!remote.isAutoConnectEnabled()) {
+            postResult(callback, null, null);
+            return;
+        }
+        IO_EXECUTOR.execute(() -> {
+            try {
+                ServerLocator.Endpoint found = ServerLocator.discover(remote);
+                if (found == null) {
+                    remote.setServerConfig(remote.getServerUrl(), remote.getServerToken(), false);
+                    lastSyncNote = "No server reachable - working offline";
+                    postResult(callback, null, null);
+                    return;
+                }
+                // Found a server, but it only answers for a signed-in user.
+                if (!remote.hasSessionToken()) {
+                    remote.setServerConfig(found.url(), "", false);
+                    lastSyncNote = "Found " + found.source() + " - sign in to sync";
+                    postResult(callback, null, null);
+                    return;
+                }
+                remote.setServerConfig(found.url(), remote.getServerToken(), true);
+                drainAndRefresh();
+                postResult(callback, found.source(), null);
+            } catch (RemoteWarehouseClient.SessionExpiredException expired) {
+                handleExpiredSession();
+                postResult(callback, null, expired);
+            } catch (Exception e) {
+                lastSyncNote = "Sync failed: " + describe(e);
+                postResult(callback, null, e);
+            }
+        });
+    }
+
+    /**
+     * Points the phone at a server address typed in by hand or read from a QR
+     * code. No credential is involved: the signed-in session is what opens the
+     * data, so this only checks the address answers and then syncs.
+     */
     public void connectToServerAsync(String baseUrl, SyncCallback<String> callback) {
-        connectToServerAsync(baseUrl, remote.getServerToken(), callback);
-    }
-
-    public void connectToServerAsync(String baseUrl, String accessToken, SyncCallback<String> callback) {
         IO_EXECUTOR.execute(() -> {
             try {
                 String normalized = baseUrl == null ? "" : baseUrl.trim();
                 while (normalized.endsWith("/")) {
                     normalized = normalized.substring(0, normalized.length() - 1);
                 }
-                String token = accessToken == null ? "" : accessToken.trim();
-                String health = remote.checkHealth(normalized, token);
-                remote.setServerConfig(normalized, token, true);
-                RemoteWarehouseClient.Snapshot snap = remote.fetchSnapshot();
-                helper.replaceAllFromSnapshot(snap);
-                postResult(callback, health, null);
+                if (!RemoteWarehouseClient.isServerThere(normalized)) {
+                    throw new IllegalArgumentException("No warehouse server answered at " + normalized);
+                }
+                boolean signedIn = remote.hasSessionToken();
+                remote.setServerConfig(normalized, remote.getServerToken(), signedIn);
+                remote.setAutoConnectEnabled(true);
+                if (!signedIn) {
+                    postResult(callback, "Server found at " + normalized + " - sign in to sync", null);
+                    return;
+                }
+                drainAndRefresh();
+                postResult(callback, "Connected to " + normalized + " · " + lastSyncNote, null);
+            } catch (RemoteWarehouseClient.SessionExpiredException expired) {
+                handleExpiredSession();
+                postResult(callback, null, expired);
             } catch (Exception e) {
                 postResult(callback, null, e);
             }
@@ -104,10 +271,13 @@ public class WarehouseRepository implements AutoPilotEngine.WarehouseOps {
         }
         IO_EXECUTOR.execute(() -> {
             try {
-                RemoteWarehouseClient.Snapshot snap = remote.fetchSnapshot();
-                helper.replaceAllFromSnapshot(snap);
+                drainAndRefresh();
                 postResult(callback, Boolean.TRUE, null);
+            } catch (RemoteWarehouseClient.SessionExpiredException expired) {
+                handleExpiredSession();
+                postResult(callback, Boolean.FALSE, expired);
             } catch (Exception e) {
+                lastSyncNote = "Sync failed: " + describe(e);
                 postResult(callback, Boolean.FALSE, e);
             }
         });
@@ -129,137 +299,220 @@ public class WarehouseRepository implements AutoPilotEngine.WarehouseOps {
         });
     }
 
+    // ---------- Writes ----------
+    // Each one saves locally first, then queues the change for the server.
+
     public void saveProductAsync(Product p, boolean createOnly, SyncCallback<Void> cb) {
-        runWrite(() -> {
-            remote.saveProduct(p, createOnly);
-            return null;
-        }, () -> {
-            if (createOnly && productExists(p.id())) {
-                throw new IllegalArgumentException("SKU '" + p.id() + "' already exists");
-            }
-            saveProduct(p);
-            return null;
-        }, cb);
+        runWrite(RemoteWarehouseClient.OP_PRODUCT_SAVE,
+                () -> RemoteWarehouseClient.productPayload(p, createOnly),
+                () -> {
+                    if (createOnly && productExists(p.id())) {
+                        throw new IllegalArgumentException("SKU '" + p.id() + "' already exists");
+                    }
+                    saveProduct(p);
+                    return null;
+                }, cb);
     }
 
     public void deleteProductAsync(String id, SyncCallback<Boolean> cb) {
-        runWrite(() -> {
-            remote.deleteProduct(id);
-            return Boolean.TRUE;
-        }, () -> deleteProduct(id), cb);
+        runWrite(RemoteWarehouseClient.OP_PRODUCT_DELETE,
+                () -> RemoteWarehouseClient.idPayload(id),
+                () -> deleteProduct(id), cb);
     }
 
     public void transferWarehouseAsync(String productId, String targetWarehouseId, String reason,
                                        String operator, SyncCallback<Void> cb) {
-        runWrite(() -> {
-            remote.transferWarehouse(productId, targetWarehouseId, reason, operator);
-            return null;
-        }, () -> {
-            transferWarehouse(productId, targetWarehouseId, reason, operator);
-            return null;
-        }, cb);
+        runWrite(RemoteWarehouseClient.OP_PRODUCT_TRANSFER,
+                () -> RemoteWarehouseClient.transferPayload(productId, targetWarehouseId, reason, operator),
+                () -> {
+                    transferWarehouse(productId, targetWarehouseId, reason, operator);
+                    return null;
+                }, cb);
     }
 
     public void saveOrderAsync(Order order, boolean createOnly, SyncCallback<Void> cb) {
-        runWrite(() -> {
-            remote.saveOrder(order, createOnly);
-            return null;
-        }, () -> {
-            if (createOnly && orderExists(order.id())) {
-                throw new IllegalArgumentException("Order ID '" + order.id() + "' already exists");
-            }
-            saveOrder(order);
-            return null;
-        }, cb);
+        runWrite(RemoteWarehouseClient.OP_ORDER_SAVE,
+                () -> RemoteWarehouseClient.orderPayload(order, createOnly),
+                () -> {
+                    if (createOnly && orderExists(order.id())) {
+                        throw new IllegalArgumentException("Order ID '" + order.id() + "' already exists");
+                    }
+                    saveOrder(order);
+                    return null;
+                }, cb);
     }
 
     public void fulfillOrderAsync(String orderId, String operator, SyncCallback<Void> cb) {
-        runWrite(() -> {
-            remote.fulfillOrder(orderId, operator);
-            return null;
-        }, () -> {
-            fulfillOrder(orderId, operator);
-            return null;
-        }, cb);
+        runWrite(RemoteWarehouseClient.OP_ORDER_FULFILL,
+                () -> RemoteWarehouseClient.fulfillPayload(orderId, operator),
+                () -> {
+                    fulfillOrder(orderId, operator);
+                    return null;
+                }, cb);
     }
 
     public void cancelOrderAsync(String orderId, SyncCallback<Void> cb) {
-        runWrite(() -> {
-            remote.cancelOrder(orderId);
-            return null;
-        }, () -> {
-            cancelOrder(orderId);
-            return null;
-        }, cb);
+        runWrite(RemoteWarehouseClient.OP_ORDER_CANCEL,
+                () -> RemoteWarehouseClient.idPayload(orderId),
+                () -> {
+                    cancelOrder(orderId);
+                    return null;
+                }, cb);
     }
 
     public void recordMovementAsync(String productId, MovementType type, int amount, String referenceNo,
                                     String reason, String operator, SyncCallback<StockMovement> cb) {
-        runWrite(() -> remote.recordMovement(productId, type, amount, referenceNo, reason, operator),
+        runWrite(RemoteWarehouseClient.OP_MOVEMENT_RECORD,
+                () -> RemoteWarehouseClient.movementPayload(productId, type, amount, referenceNo, reason, operator),
                 () -> recordMovement(productId, type, amount, referenceNo, reason, operator), cb);
     }
 
     public void saveSupplierAsync(Supplier s, boolean createOnly, SyncCallback<Void> cb) {
-        runWrite(() -> {
-            remote.saveSupplier(s, createOnly);
-            return null;
-        }, () -> {
-            if (createOnly && supplierExists(s.id())) {
-                throw new IllegalArgumentException("Supplier ID '" + s.id() + "' already exists");
-            }
-            saveSupplier(s);
-            return null;
-        }, cb);
+        runWrite(RemoteWarehouseClient.OP_SUPPLIER_SAVE,
+                () -> RemoteWarehouseClient.supplierPayload(s, createOnly),
+                () -> {
+                    if (createOnly && supplierExists(s.id())) {
+                        throw new IllegalArgumentException("Supplier ID '" + s.id() + "' already exists");
+                    }
+                    saveSupplier(s);
+                    return null;
+                }, cb);
     }
 
     public void deleteSupplierAsync(String id, SyncCallback<Boolean> cb) {
-        runWrite(() -> {
-            remote.deleteSupplier(id);
-            return Boolean.TRUE;
-        }, () -> deleteSupplier(id), cb);
+        runWrite(RemoteWarehouseClient.OP_SUPPLIER_DELETE,
+                () -> RemoteWarehouseClient.idPayload(id),
+                () -> deleteSupplier(id), cb);
     }
 
     public void saveWarehouseAsync(WarehouseLocation w, boolean createOnly, SyncCallback<Void> cb) {
-        runWrite(() -> {
-            remote.saveWarehouse(w, createOnly);
-            return null;
-        }, () -> {
-            if (createOnly && warehouseExists(w.id())) {
-                throw new IllegalArgumentException("Warehouse ID '" + w.id() + "' already exists");
-            }
-            saveWarehouse(w);
-            return null;
-        }, cb);
+        runWrite(RemoteWarehouseClient.OP_WAREHOUSE_SAVE,
+                () -> RemoteWarehouseClient.warehousePayload(w, createOnly),
+                () -> {
+                    if (createOnly && warehouseExists(w.id())) {
+                        throw new IllegalArgumentException("Warehouse ID '" + w.id() + "' already exists");
+                    }
+                    saveWarehouse(w);
+                    return null;
+                }, cb);
     }
 
     public void deleteWarehouseAsync(String id, SyncCallback<Boolean> cb) {
-        runWrite(() -> {
-            remote.deleteWarehouse(id);
-            return Boolean.TRUE;
-        }, () -> deleteWarehouse(id), cb);
+        runWrite(RemoteWarehouseClient.OP_WAREHOUSE_DELETE,
+                () -> RemoteWarehouseClient.idPayload(id),
+                () -> deleteWarehouse(id), cb);
     }
 
+    /**
+     * Autopilot needs a connection. It plans across the whole warehouse and
+     * raises purchase orders, so replaying it later could order stock twice.
+     */
     public void runAutoPilotAsync(boolean executeAutoPo, boolean quarantineExpired, SyncCallback<AutoPilotReport> cb) {
-        runWrite(() -> remote.runAutoPilot(executeAutoPo, quarantineExpired),
-                () -> runAutoPilot(executeAutoPo, quarantineExpired), cb);
-    }
-
-    private <T> void runWrite(ThrowingTask<T> remoteTask, ThrowingTask<T> localTask, SyncCallback<T> cb) {
         IO_EXECUTOR.execute(() -> {
             try {
-                if (isServerMode()) {
-                    T res = remoteTask.run();
-                    RemoteWarehouseClient.Snapshot snap = remote.fetchSnapshot();
-                    helper.replaceAllFromSnapshot(snap);
-                    postResult(cb, res, null);
-                } else {
-                    T res = localTask.run();
-                    postResult(cb, res, null);
+                if (!isServerMode()) {
+                    throw new IllegalStateException(
+                            "Autopilot needs a connection to the central server. Sync first, then try again.");
                 }
+                AutoPilotReport report = remote.runAutoPilot(executeAutoPo, quarantineExpired);
+                drainAndRefresh();
+                postResult(cb, report, null);
             } catch (Exception e) {
                 postResult(cb, null, e);
             }
         });
+    }
+
+    @FunctionalInterface
+    private interface PayloadBuilder {
+        org.json.JSONObject build() throws Exception;
+    }
+
+    /**
+     * Saves the change on this phone, then queues it for the server.
+     *
+     * The local write runs first because that is what validates the change and
+     * what the user sees. Only a real validation problem fails the write; a
+     * missing network never does, which is the whole point of the queue.
+     */
+    private <T> void runWrite(String opKind, PayloadBuilder payload,
+                              ThrowingTask<T> localTask, SyncCallback<T> cb) {
+        IO_EXECUTOR.execute(() -> {
+            T result;
+            try {
+                result = localTask.run();
+                outbox.enqueue(opKind, payload.build());
+            } catch (Exception e) {
+                postResult(cb, null, e);
+                return;
+            }
+            // The write already succeeded; tell the caller before touching the network.
+            postResult(cb, result, null);
+            try {
+                if (isServerMode()) {
+                    drainAndRefresh();
+                }
+            } catch (RemoteWarehouseClient.SessionExpiredException expired) {
+                // The change stays queued; it uploads after the next sign-in.
+                handleExpiredSession();
+            } catch (Exception e) {
+                lastSyncNote = "Queued - will retry (" + describe(e) + ")";
+            }
+        });
+    }
+
+    // ---------- Sync engine ----------
+
+    /**
+     * Pushes everything queued, then refreshes from the server.
+     *
+     * The order matters. replaceAllFromSnapshot wipes the local tables, so
+     * pulling while writes are still queued would throw away changes the server
+     * has never seen. If the queue does not fully drain, the local data is left
+     * exactly as it is.
+     */
+    private void drainAndRefresh() throws Exception {
+        flushOutbox();
+        int stillQueued = outbox.count();
+        if (stillQueued > 0) {
+            lastSyncNote = stillQueued + " change(s) still waiting to upload";
+            return;
+        }
+        helper.replaceAllFromSnapshot(remote.fetchSnapshot());
+        lastSyncNote = "Up to date";
+    }
+
+    /** Replays queued ops oldest first, in batches. */
+    private void flushOutbox() throws Exception {
+        while (true) {
+            List<Outbox.Entry> batch = outbox.pending(25);
+            if (batch.isEmpty()) {
+                return;
+            }
+            RemoteWarehouseClient.PushResult result = remote.pushOps(batch);
+
+            // Applied ops are done. Rejected ones the server will never accept,
+            // so keeping them would block the queue forever.
+            outbox.removeAll(result.applied());
+            outbox.removeAll(result.rejected());
+
+            if (!result.rejected().isEmpty()) {
+                lastSyncNote = result.rejected().size() + " change(s) refused: "
+                        + String.join("; ", result.rejectReasons());
+            }
+            if (result.applied().isEmpty() && result.rejected().isEmpty()) {
+                // Nothing moved, so stop rather than loop on the same batch.
+                for (Outbox.Entry e : batch) {
+                    outbox.recordAttempt(e.opId());
+                }
+                return;
+            }
+        }
+    }
+
+    private static String describe(Exception e) {
+        String msg = e.getMessage();
+        return (msg == null || msg.isBlank()) ? e.getClass().getSimpleName() : msg;
     }
 
     private <T> void postResult(SyncCallback<T> cb, T result, Exception error) {

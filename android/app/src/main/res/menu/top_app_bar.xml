@@ -27,4 +27,8 @@
         android:id="@+id/action_reset_demo"
         android:title="Restore Sample Data"
         app:showAsAction="never" />
+    <item
+        android:id="@+id/action_sign_out"
+        android:title="Sign out"
+        app:showAsAction="never" />
 </menu>

@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.util.function.BiConsumer;
 
 import model.CsvExporter;
+import model.DesktopSession;
 import model.ProductModel;
 import model.StockMovement.MovementType;
 import model.StockMovementModel;
@@ -36,6 +37,16 @@ public class MovementsController {
         this.onDataChanged = onDataChanged;
 
         wireEvents();
+        applySignedInUser();
+    }
+
+    /**
+     * The operator on a ledger entry is whoever is signed in, not a name typed
+     * into the form, so the audit trail cannot be fudged from this screen.
+     */
+    public void applySignedInUser() {
+        view.operatorField.setText(DesktopSession.operatorName());
+        view.operatorField.setEditable(false);
     }
 
     private void wireEvents() {
@@ -104,7 +115,7 @@ public class MovementsController {
                 amount,
                 view.referenceField.getText(),
                 view.reasonField.getText(),
-                view.operatorField.getText()
+                DesktopSession.operatorName()
         );
         view.clearForm();
         onDataChanged.run();

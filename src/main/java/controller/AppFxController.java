@@ -4,7 +4,9 @@ import java.math.BigDecimal;
 
 import javafx.stage.Stage;
 import javafx.stage.Window;
+import model.AuthService;
 import model.Database;
+import model.DesktopSession;
 import model.Order.OrderStatus;
 import model.OrderModel;
 import model.ProductModel;
@@ -34,6 +36,8 @@ import view.WarehousesView;
  */
 public class AppFxController {
     private final Database db;
+    private final AuthService auth;
+    private final Runnable onSignOut;
     private final ProductModel productModel;
     private final SupplierModel supplierModel;
     private final WarehouseModel warehouseModel;
@@ -64,9 +68,11 @@ public class AppFxController {
     private NavSection currentSection = NavSection.OVERVIEW;
     private int viewportStep = 0;
 
-    public AppFxController(AppShellView shell) {
+    public AppFxController(AppShellView shell, Database db, AuthService auth, Runnable onSignOut) {
         this.shell = shell;
-        this.db = new Database();
+        this.db = db;
+        this.auth = auth;
+        this.onSignOut = onSignOut;
         this.productModel = new ProductModel(db);
         this.supplierModel = new SupplierModel(db);
         this.warehouseModel = new WarehouseModel(db);
@@ -96,8 +102,20 @@ public class AppFxController {
                 warehouseModel, productModel, warehousesView, shell::showStatus, this::reloadAll);
 
         wireShell();
+        onUserChanged();
         navigate(NavSection.OVERVIEW);
         reloadAll();
+    }
+
+    /** Called after a sign-in so every screen shows the new operator's name. */
+    public void onUserChanged() {
+        var user = DesktopSession.user();
+        if (user == null) {
+            return;
+        }
+        shell.setSignedInUser(user.displayName(), user.role().name());
+        movementsController.applySignedInUser();
+        shell.showStatus("Signed in as " + user.displayName() + " (" + user.role() + ")", false);
     }
 
     private void wireShell() {
@@ -106,6 +124,7 @@ public class AppFxController {
         }
 
         shell.refreshButton.setOnAction(e -> reloadAll());
+        shell.signOutButton.setOnAction(e -> onSignOut.run());
         shell.primaryActionButton.setOnAction(e -> handleContextualPrimaryAction());
         shell.copilotButton.setOnAction(e -> openCopilot());
         shell.viewportCycleButton.setOnAction(e -> cycleViewportPreset());
@@ -124,7 +143,7 @@ public class AppFxController {
             try {
                 var saved = movementModel.recordMovement(
                         product.id(), MovementType.RECEIPT, 10,
-                        "3D-TWIN-RESTOCK", "Quick restock from 3D Digital Twin", "Operations");
+                        "3D-TWIN-RESTOCK", "Quick restock from 3D Digital Twin", DesktopSession.operatorName());
                 reloadAll();
                 shell.showStatus("Restocked +10 units of " + product.id() + " (now " + saved.quantityAfter() + ")", false);
             } catch (RuntimeException ex) {
@@ -136,7 +155,7 @@ public class AppFxController {
             try {
                 var saved = movementModel.recordMovement(
                         product.id(), MovementType.EXPIRED_WRITEOFF, product.quantity(),
-                        "3D-TWIN-WRITEOFF", "Expired batch quarantined from 3D Digital Twin", "Operations");
+                        "3D-TWIN-WRITEOFF", "Expired batch quarantined from 3D Digital Twin", DesktopSession.operatorName());
                 reloadAll();
                 shell.showStatus("Wrote off " + (-saved.quantityDelta()) + " expired units of " + product.id(), false);
             } catch (RuntimeException ex) {
