@@ -15,17 +15,10 @@
             android:layout_height="wrap_content"
             app:cardCornerRadius="12dp">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="12dp">
-                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Workstation Pairing &amp; Sync" android:textSize="15sp" android:textStyle="bold" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Server Connection &amp; Sync" android:textSize="15sp" android:textStyle="bold" />
                 <TextView android:id="@+id/tv_server_mode_status" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="2dp" android:text="Status: Offline (Standalone)" android:textColor="@color/wm_on_surface_muted" android:textSize="12sp" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/btn_pair_qr"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="8dp"
-                    android:text="Scan Workstation QR to Pair" />
-
-                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:orientation="horizontal">
+                <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:orientation="horizontal">
                     <com.google.android.material.button.MaterialButton android:id="@+id/btn_sync_now" style="@style/Widget.Material3.Button.TonalButton" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="4dp" android:layout_weight="1" android:text="Sync Now" />
                     <com.google.android.material.button.MaterialButton android:id="@+id/btn_toggle_manual" style="@style/Widget.Material3.Button.OutlinedButton" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="4dp" android:layout_weight="1" android:text="Manual Setup" />
                 </LinearLayout>
@@ -39,12 +32,12 @@
                     android:layout_marginTop="8dp"
                     android:orientation="vertical"
                     android:visibility="gone">
-                    <EditText android:id="@+id/et_lan_url" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Workstation Endpoint URL" android:inputType="textUri" />
+                    <EditText android:id="@+id/et_lan_url" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Server address, e.g. https://example.onrender.com" android:inputType="textUri" />
                     <com.google.android.material.button.MaterialButton android:id="@+id/btn_fill_emulator" style="@style/Widget.Material3.Button.TextButton" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Use Local Emulator Gateway" android:visibility="gone" />
                     <com.google.android.material.button.MaterialButton android:id="@+id/btn_connect_sync" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="Connect &amp; Sync" />
                 </LinearLayout>
 
-                <TextView android:id="@+id/tv_lan_resp" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="Scan the workstation QR code or enter its address. Your account signs you in, not a shared key." android:textColor="@color/wm_on_surface_muted" android:textSize="12sp" />
+                <TextView android:id="@+id/tv_lan_resp" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="8dp" android:text="This app finds the central server by itself. Use Manual Setup only to point it at a different address. Your account signs you in, not a shared key." android:textColor="@color/wm_on_surface_muted" android:textSize="12sp" />
 
                 <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="Quick Scanner Check" android:textSize="13sp" android:textStyle="bold" />
                 <Spinner android:id="@+id/sp_lan_sku" android:layout_width="match_parent" android:layout_height="wrap_content" />

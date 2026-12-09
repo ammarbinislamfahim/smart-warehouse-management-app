@@ -68,7 +68,7 @@ public final class ServerLocator {
 
     /**
      * Shouts on the local network and waits for a workstation to answer.
-     * The reply carries the server's address, so no QR code is needed.
+     * The reply carries the server's address, so nothing is set up by hand.
      */
     private static Endpoint tryLan() {
         byte[] probe = (SyncConfig.DISCOVERY_REQUEST_PREFIX + SyncConfig.PAIRING_KEY)

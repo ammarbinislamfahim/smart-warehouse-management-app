@@ -1,7 +1,5 @@
 package com.example.warehouse.ui.security;
 
-import android.Manifest;
-import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.LayoutInflater;
@@ -12,14 +10,9 @@ import android.widget.EditText;
 import android.widget.Spinner;
 import android.widget.TextView;
 
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
-
-import org.json.JSONObject;
 
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
@@ -36,11 +29,10 @@ import com.example.warehouse.ui.MainActivity;
 import com.example.warehouse.ui.RefreshableFragment;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.snackbar.Snackbar;
-import com.journeyapps.barcodescanner.ScanContract;
-import com.journeyapps.barcodescanner.ScanOptions;
 
 /**
- * Security Radar (Z-score anomalies + ledger audit) and token-authenticated QR pairing & sync.
+ * Security Radar (Z-score anomalies + ledger audit) and the server connection.
+ * The app finds the central server on its own, so there is nothing to pair.
  */
 public class SecuritySyncFragment extends Fragment implements RefreshableFragment {
     private static final DateTimeFormatter TIME_FMT = DateTimeFormatter.ofPattern("HH:mm:ss");
@@ -59,27 +51,6 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
     private MaterialButton syncNowBtn;
     private List<Product> products = new ArrayList<>();
 
-    private final ActivityResultLauncher<ScanOptions> pairQrLauncher =
-            registerForActivityResult(new ScanContract(), result -> {
-                if (result.getContents() != null) {
-                    handleScannedPairing(result.getContents().trim());
-                } else if (getView() != null) {
-                    Snackbar.make(getView(), "QR scan cancelled", Snackbar.LENGTH_SHORT).show();
-                }
-            });
-
-    private final ActivityResultLauncher<String> cameraPermLauncher =
-            registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
-                if (granted) {
-                    launchPairingQrScanner();
-                } else {
-                    manualSetupPanel.setVisibility(View.VISIBLE);
-                    if (getView() != null) {
-                        Snackbar.make(getView(), "Camera permission needed for QR pairing — use Manual Setup", Snackbar.LENGTH_SHORT).show();
-                    }
-                }
-            });
-
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
@@ -92,7 +63,6 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
         alertsTv = view.findViewById(R.id.tv_sec_alerts);
         modeStatusTv = view.findViewById(R.id.tv_server_mode_status);
         MaterialButton scanBtn = view.findViewById(R.id.btn_sec_scan);
-        MaterialButton pairQrBtn = view.findViewById(R.id.btn_pair_qr);
         MaterialButton toggleManualBtn = view.findViewById(R.id.btn_toggle_manual);
         manualSetupPanel = view.findViewById(R.id.ll_manual_setup);
         lanUrlEt = view.findViewById(R.id.et_lan_url);
@@ -121,15 +91,14 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
                 new MovementType[]{MovementType.RECEIPT, MovementType.DISPATCH, MovementType.ADJUSTMENT}));
 
         scanBtn.setOnClickListener(v -> runSecurityAudit(true));
-        pairQrBtn.setOnClickListener(v -> startQrPairing());
         toggleManualBtn.setOnClickListener(v -> manualSetupPanel.setVisibility(
                 manualSetupPanel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
         emulatorBtn.setOnClickListener(v -> lanUrlEt.setText("http://10.0.2.2:8085"));
 
         connectBtn.setOnClickListener(v -> connectAndSync(lanUrlEt.getText().toString().trim()));
 
-        // Works whether or not we are already paired: offline it goes looking
-        // for a server first, which is what makes the QR code optional.
+        // Works whether or not we are connected: offline it goes looking for a
+        // server first, so there is never anything to set up by hand.
         syncNowBtn.setOnClickListener(v -> {
             if (repo.isServerMode()) {
                 lanRespTv.setText("Uploading queued changes and refreshing...");
@@ -221,45 +190,6 @@ public class SecuritySyncFragment extends Fragment implements RefreshableFragmen
             }
             updateServerModeBanner();
         });
-    }
-
-    private void startQrPairing() {
-        boolean hasCamera = requireContext().getPackageManager().hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY);
-        if (!hasCamera) {
-            manualSetupPanel.setVisibility(View.VISIBLE);
-            if (getView() != null) {
-                Snackbar.make(getView(), "No camera detected — enter pairing key in Manual Setup", Snackbar.LENGTH_SHORT).show();
-            }
-            return;
-        }
-        if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.CAMERA)
-                == PackageManager.PERMISSION_GRANTED) {
-            launchPairingQrScanner();
-        } else {
-            cameraPermLauncher.launch(Manifest.permission.CAMERA);
-        }
-    }
-
-    private void launchPairingQrScanner() {
-        ScanOptions options = new ScanOptions();
-        options.setPrompt("Point camera at QR code on workstation");
-        options.setBeepEnabled(true);
-        options.setOrientationLocked(false);
-        pairQrLauncher.launch(options);
-    }
-
-    private void handleScannedPairing(String raw) {
-        try {
-            JSONObject obj = new JSONObject(raw);
-            String url = obj.optString("u", "").trim();
-            if (url.isEmpty()) {
-                throw new IllegalArgumentException("That QR code has no server address in it");
-            }
-            lanUrlEt.setText(url);
-            connectAndSync(url);
-        } catch (Exception ex) {
-            lanRespTv.setText("QR error: " + ex.getMessage());
-        }
     }
 
     private static boolean isEmulator() {

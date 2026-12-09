@@ -236,7 +236,7 @@ public class OverviewFragment extends Fragment implements RefreshableFragment {
             connStatusTv.setText(failedCheck ? "OFFLINE · Server Unreachable" : "OFFLINE · Standalone Mode");
             connStatusTv.setTextColor(failedCheck ? 0xFFDC2626 : 0xFF64748B);
             connSubTv.setText(repo.getServerUrl().isEmpty()
-                    ? "Tap Setup to pair with workstation"
+                    ? "Tap Go Online to reach the central server"
                     : "Local data · Tap Go Online to resume sync");
             connToggleBtn.setText("Go Online");
             connSyncBtn.setText("Setup");

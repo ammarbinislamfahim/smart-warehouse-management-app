@@ -232,9 +232,9 @@ public class WarehouseRepository implements AutoPilotEngine.WarehouseOps {
     }
 
     /**
-     * Points the phone at a server address typed in by hand or read from a QR
-     * code. No credential is involved: the signed-in session is what opens the
-     * data, so this only checks the address answers and then syncs.
+     * Points the phone at a server address typed in by hand. No credential is
+     * involved: the signed-in session is what opens the data, so this only
+     * checks the address answers and then syncs.
      */
     public void connectToServerAsync(String baseUrl, SyncCallback<String> callback) {
         IO_EXECUTOR.execute(() -> {

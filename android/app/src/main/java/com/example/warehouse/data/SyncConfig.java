@@ -6,7 +6,7 @@ package com.example.warehouse.data;
  */
 public final class SyncConfig {
 
-    /** UDP port the desktop listens on so we can find it without a QR code. */
+    /** UDP port the desktop listens on so we can find it on the local network. */
     public static final int DISCOVERY_PORT = 8099;
 
     /** Every discovery probe we broadcast starts with this, then the pairing key. */
