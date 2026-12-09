@@ -43,7 +43,6 @@ import model.WarehouseModel;
  * created here are the accounts the desktop app and the phone sign in with.
  */
 public final class WebUi {
-    private final Database db;
     private final AuthService auth;
     private final ProductModel products;
     private final OrderModel orders;
@@ -52,10 +51,9 @@ public final class WebUi {
     private final WarehouseModel warehouses;
     private final Runnable onDataMutated;
 
-    public WebUi(Database db, AuthService auth, ProductModel products, OrderModel orders,
+    public WebUi(AuthService auth, ProductModel products, OrderModel orders,
                  StockMovementModel movements, SupplierModel suppliers,
                  WarehouseModel warehouses, Runnable onDataMutated) {
-        this.db = db;
         this.auth = auth;
         this.products = products;
         this.orders = orders;
@@ -67,6 +65,7 @@ public final class WebUi {
 
     public void register(WarehouseHttpServer server) {
         server.addHandler("/app.css", this::serveCss);
+        server.addHandler("/theme", this::handleTheme);
         server.addHandler("/login", this::handleLogin);
         server.addHandler("/logout", this::handleLogout);
         server.addHandler("/inventory/save", guarded(this::saveProduct));
@@ -124,9 +123,15 @@ public final class WebUi {
                 }
                 handler.handle(ex, user.get());
             } catch (IllegalArgumentException e) {
+                // These messages are written for the person using the page.
                 redirect(ex, backTo(ex) + "?err=" + enc(message(e)));
             } catch (RuntimeException e) {
-                redirect(ex, backTo(ex) + "?err=" + enc("Server error: " + message(e)));
+                // Anything else is ours to fix, not theirs to read: the detail
+                // goes to the server log and the page says something plain.
+                System.err.println("Web request failed: " + ex.getRequestURI().getPath());
+                e.printStackTrace();
+                redirect(ex, backTo(ex) + "?err="
+                        + enc("Something went wrong handling that. Please try again."));
             }
         };
     }
@@ -157,6 +162,34 @@ public final class WebUi {
         }
     }
 
+    // ---------- Appearance ----------
+
+    /**
+     * Remembers the dark or light choice in its own cookie, then returns to the
+     * page the button was pressed on. No sign-in needed: it is only a look, and
+     * it is deliberately a POST so that opening a link cannot change it.
+     */
+    private void handleTheme(HttpExchange ex) throws IOException {
+        if (!"POST".equalsIgnoreCase(ex.getRequestMethod())) {
+            redirect(ex, "/");
+            return;
+        }
+        FormData form = FormData.parse(readBody(ex));
+        String theme = Html.theme(form.get("to"));
+        ex.getResponseHeaders().add("Set-Cookie",
+                "wmtheme=" + theme + "; Path=/; HttpOnly; SameSite=Lax; Max-Age="
+                        + (365 * 24 * 60 * 60));
+        redirect(ex, safeReturnPath(form.get("next")));
+    }
+
+    /** Only this site's own paths are accepted, so the button cannot be aimed elsewhere. */
+    private static String safeReturnPath(String next) {
+        if (next == null || !next.startsWith("/") || next.startsWith("//") || next.contains("\\")) {
+            return "/";
+        }
+        return next;
+    }
+
     // ---------- Sign in ----------
 
     private void handleLogin(HttpExchange ex) throws IOException {
@@ -169,12 +202,13 @@ public final class WebUi {
                                 + (AuthService.SESSION_DAYS * 24 * 60 * 60));
                 redirect(ex, "/");
             } catch (IllegalArgumentException e) {
-                sendHtml(ex, 401, Html.loginPage(message(e), null));
+                sendHtml(ex, 401, Html.loginPage(themeCookie(ex), message(e), null));
             }
             return;
         }
         // Reaching /login while already signed in is harmless; show the form anyway.
-        sendHtml(ex, 200, Html.loginPage(null, FormData.parse(ex.getRequestURI().getRawQuery()).get("msg")));
+        sendHtml(ex, 200, Html.loginPage(themeCookie(ex), null,
+                FormData.parse(ex.getRequestURI().getRawQuery()).get("msg")));
     }
 
     private void handleLogout(HttpExchange ex) throws IOException {
@@ -189,14 +223,24 @@ public final class WebUi {
     }
 
     private static String sessionCookie(HttpExchange ex) {
+        return cookie(ex, "wmsession");
+    }
+
+    /** The look this browser last chose, defaulting to dark. */
+    private static String themeCookie(HttpExchange ex) {
+        return Html.theme(cookie(ex, "wmtheme"));
+    }
+
+    private static String cookie(HttpExchange ex, String name) {
         String header = ex.getRequestHeaders().getFirst("Cookie");
         if (header == null) {
             return null;
         }
+        String prefix = name + "=";
         for (String part : header.split(";")) {
             String piece = part.trim();
-            if (piece.startsWith("wmsession=")) {
-                String value = piece.substring("wmsession=".length()).trim();
+            if (piece.startsWith(prefix)) {
+                String value = piece.substring(prefix.length()).trim();
                 return value.isEmpty() ? null : value;
             }
         }
@@ -208,8 +252,8 @@ public final class WebUi {
     private void showDashboard(HttpExchange ex, UserAccount user) throws IOException {
         // "/" is the catch-all context, so anything unrecognised lands here.
         if (!"/".equals(ex.getRequestURI().getPath())) {
-            sendHtml(ex, 404, Html.page("Not found", "/", db.modeLabel(), user, null,
-                    "No such page.", "<p class=\"muted\">Check the address, or pick a section above.</p>"));
+            sendHtml(ex, 404, Html.page(themeCookie(ex), "Not found", "/", user, null,
+                    "No such page.", "<p class=\"muted\">Check the address, or pick a section from the menu.</p>"));
             return;
         }
         var query = query(ex);
@@ -503,7 +547,7 @@ public final class WebUi {
 
     private void render(HttpExchange ex, String title, String activePath, UserAccount user,
                         FormData query, String body) throws IOException {
-        sendHtml(ex, 200, Html.page(title, activePath, db.modeLabel(), user,
+        sendHtml(ex, 200, Html.page(themeCookie(ex), title, activePath, user,
                 query.get("msg"), query.get("err"), body));
     }
 

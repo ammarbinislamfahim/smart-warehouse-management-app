@@ -43,7 +43,7 @@ public final class ServerMain {
         int actualPort = server.start(port, true);
 
         // Same sign-in service as the REST API, so one account works everywhere.
-        new WebUi(db, server.getAuth(), products, orders, movements, suppliers, warehouses, null)
+        new WebUi(server.getAuth(), products, orders, movements, suppliers, warehouses, null)
                 .register(server);
 
         Runtime.getRuntime().addShutdownHook(new Thread(server::stop));

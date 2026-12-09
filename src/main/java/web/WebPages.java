@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import model.Order;
@@ -41,21 +42,24 @@ public final class WebPages {
         long expired = products.stream().filter(Product::isExpired).count();
         long pending = orders.stream().filter(o -> o.status() == OrderStatus.PENDING).count();
 
-        var sb = new StringBuilder("<div class=\"cards\">");
-        sb.append(Html.card("Tracked SKUs", String.valueOf(products.size()), "across all sites"))
-                .append(Html.card("Units on hand", String.valueOf(units), "total stock"))
-                .append(Html.card("Retail value", money(value), "at selling price"))
-                .append(Html.card("Low stock", String.valueOf(low), "at or below reorder level"))
-                .append(Html.card("Expiring soon", String.valueOf(expiring), "within 30 days"))
-                .append(Html.card("Expired", String.valueOf(expired), "needs quarantine"))
-                .append(Html.card("Pending orders", String.valueOf(pending), "awaiting fulfilment"))
-                .append("</div>");
+        var sb = new StringBuilder("<section class=\"statgrid\">");
+        sb.append(Html.stat("Stock on hand", count(units) + " units",
+                        count(products.size()) + " SKUs across all sites"))
+                .append(Html.stat("Retail value", money(value), "at selling price"))
+                .append(Html.stat("Pending orders", count(pending), "awaiting fulfilment"))
+                .append("</section>");
 
         sb.append("<h2>Ledger integrity</h2>")
-                .append("<p class=\"flash ").append(integrity.valid() ? "ok" : "bad").append("\">")
-                .append(Html.esc(integrity.detail())).append("</p>");
+                .append(Html.statusLine(integrity.valid(), integrity.detail()));
 
-        sb.append("<h2>Needs attention</h2>");
+        // The three counts sit directly above the rows they are counting.
+        sb.append("<h2>Needs attention</h2>")
+                .append("<section class=\"statgrid\">")
+                .append(Html.statAlert("Low stock", count(low), "at or below reorder level", "warn"))
+                .append(Html.statAlert("Expiring soon", count(expiring), "within 30 days", "warn"))
+                .append(Html.statAlert("Expired", count(expired), "needs quarantine", "bad"))
+                .append("</section>");
+
         var watch = new ArrayList<Product>();
         for (Product p : products) {
             if (p.isLowStock() || p.isExpired() || p.isExpiringSoon()) {
@@ -65,22 +69,23 @@ public final class WebPages {
         if (watch.isEmpty()) {
             sb.append("<p class=\"muted\">Nothing low, expiring or expired. Stock is healthy.</p>");
         } else {
-            sb.append("<table><tr><th>SKU</th><th>Name</th><th>Qty</th><th>Reorder at</th>")
-                    .append("<th>Expires</th><th>Status</th></tr>");
+            sb.append("<div class=\"tablewrap\"><table><thead><tr><th>SKU</th><th>Name</th>")
+                    .append("<th class=\"num\">Qty</th><th class=\"num\">Reorder at</th>")
+                    .append("<th class=\"date\">Expires</th><th>Status</th></tr></thead><tbody>");
             for (Product p : watch) {
-                sb.append("<tr><td>").append(Html.esc(p.id()))
+                sb.append("<tr><td>").append(Html.sku(p.id()))
                         .append("</td><td>").append(Html.esc(p.name()))
-                        .append("</td><td>").append(p.quantity())
-                        .append("</td><td>").append(p.reorderLevel())
-                        .append("</td><td>").append(Html.esc(p.expiryDate().toString()))
+                        .append("</td><td class=\"num\">").append(count(p.quantity()))
+                        .append("</td><td class=\"num\">").append(count(p.reorderLevel()))
+                        .append("</td><td class=\"date\">").append(Html.esc(p.expiryDate().toString()))
                         .append("</td><td>").append(Html.badge(p.status()))
                         .append("</td></tr>");
             }
-            sb.append("</table>");
+            sb.append("</tbody></table></div>");
         }
 
         sb.append("<h2>Latest stock movements</h2>");
-        sb.append(movementTable(recent));
+        sb.append(movementTable(recent, false));
         return sb.toString();
     }
 
@@ -118,36 +123,39 @@ public final class WebPages {
         for (String[] f : new String[][]{{"ALL", "All"}, {"LOW", "Low stock"},
                 {"EXPIRING", "Expiring"}, {"EXPIRED", "Expired"}}) {
             boolean active = f[0].equals(filter);
-            sb.append("<a class=\"navlink").append(active ? " active" : "")
+            sb.append("<a class=\"pill").append(active ? " active" : "")
                     .append("\" href=\"/inventory?filter=").append(f[0])
                     .append(search.isEmpty() ? "" : "&q=" + Html.esc(search))
                     .append("\">").append(f[1]).append("</a>");
         }
         sb.append("</div>");
 
-        sb.append("<table><tr><th>SKU</th><th>Name</th><th>Category</th><th>Bin</th><th>Qty</th>")
-                .append("<th>Price</th><th>Value</th><th>Expires</th><th>Status</th><th></th></tr>");
+        sb.append("<div class=\"tablewrap\"><table><thead><tr><th>SKU</th><th>Name</th><th>Category</th>")
+                .append("<th>Bin</th><th class=\"num\">Qty</th><th class=\"num\">Price</th>")
+                .append("<th class=\"num\">Value</th><th class=\"date\">Expires</th><th>Status</th><th></th></tr></thead><tbody>");
         if (list.isEmpty()) {
             sb.append("<tr><td colspan=\"10\" class=\"muted\">No products match.</td></tr>");
         }
         for (Product p : list) {
-            sb.append("<tr><td>").append(Html.esc(p.id()))
+            sb.append("<tr><td>").append(Html.sku(p.id()))
                     .append("</td><td>").append(Html.esc(p.name()))
                     .append("</td><td>").append(Html.esc(p.category()))
-                    .append("</td><td>").append(Html.esc(p.binLocation()))
-                    .append("</td><td>").append(p.quantity()).append(' ').append(Html.esc(p.unit()))
-                    .append("</td><td>").append(money(p.price()))
-                    .append("</td><td>").append(money(p.stockValue()))
-                    .append("</td><td>").append(Html.esc(p.expiryDate().toString()))
+                    .append("</td><td>").append(Html.sku(p.binLocation()))
+                    .append("</td><td class=\"num\">").append(count(p.quantity()))
+                    .append(' ').append(Html.esc(p.unit()))
+                    .append("</td><td class=\"num\">").append(money(p.price()))
+                    .append("</td><td class=\"num\">").append(money(p.stockValue()))
+                    .append("</td><td class=\"date\">").append(Html.esc(p.expiryDate().toString()))
                     .append("</td><td>").append(Html.badge(p.status()))
-                    .append("</td><td><a class=\"navlink\" href=\"/inventory?edit=")
+                    .append("</td><td><div class=\"rowactions\">")
+                    .append("<a class=\"linkbtn\" href=\"/inventory?edit=")
                     .append(Html.esc(p.id())).append("\">Edit</a>")
                     .append("<form class=\"inline\" method=\"post\" action=\"/inventory/delete\">")
                     .append("<input type=\"hidden\" name=\"id\" value=\"").append(Html.esc(p.id())).append("\">")
-                    .append("<button class=\"danger\" type=\"submit\">Delete</button></form>")
-                    .append("</td></tr>");
+                    .append("<button class=\"danger small\" type=\"submit\">Delete</button></form>")
+                    .append("</div></td></tr>");
         }
-        sb.append("</table>");
+        sb.append("</tbody></table></div>");
 
         boolean creating = editing == null;
         sb.append("<h2>").append(creating ? "Add a product" : "Edit " + Html.esc(editing.id())).append("</h2>");
@@ -183,7 +191,7 @@ public final class WebPages {
                 .append("<button class=\"primary\" type=\"submit\">")
                 .append(creating ? "Add product" : "Save changes").append("</button>");
         if (!creating) {
-            sb.append("<a class=\"navlink\" href=\"/inventory\">Cancel</a>");
+            sb.append("<a class=\"linkbtn\" href=\"/inventory\">Cancel</a>");
         }
         sb.append("</form>");
         return sb.toString();
@@ -194,8 +202,9 @@ public final class WebPages {
     public static String orders(List<Order> list, List<Product> products,
                                 List<String[]> supplierOpts, List<String[]> warehouseOpts) {
         var sb = new StringBuilder();
-        sb.append("<table><tr><th>Order</th><th>Type</th><th>Partner</th><th>Status</th>")
-                .append("<th>Units</th><th>Total</th><th>Expected</th><th>Lines</th><th></th></tr>");
+        sb.append("<div class=\"tablewrap\"><table><thead><tr><th>Order</th><th>Type</th><th>Partner</th>")
+                .append("<th>Status</th><th class=\"num\">Units</th><th class=\"num\">Total</th>")
+                .append("<th class=\"date\">Expected</th><th>Lines</th><th></th></tr></thead><tbody>");
         if (list.isEmpty()) {
             sb.append("<tr><td colspan=\"9\" class=\"muted\">No orders yet.</td></tr>");
         }
@@ -205,30 +214,30 @@ public final class WebPages {
                 if (!lines.isEmpty()) {
                     lines.append("<br>");
                 }
-                lines.append(Html.esc(it.productId())).append(" × ").append(it.quantity());
+                lines.append(Html.sku(it.productId())).append(" × ").append(it.quantity());
             }
-            sb.append("<tr><td>").append(Html.esc(o.id()))
+            sb.append("<tr><td>").append(Html.sku(o.id()))
                     .append("</td><td>").append(Html.esc(o.type().label()))
                     .append("</td><td>").append(Html.esc(o.partnerName()))
                     .append("</td><td>").append(Html.badge(o.status().name()))
-                    .append("</td><td>").append(o.totalUnits())
-                    .append("</td><td>").append(money(o.totalAmount()))
-                    .append("</td><td>").append(Html.esc(o.expectedDate().toString()))
+                    .append("</td><td class=\"num\">").append(count(o.totalUnits()))
+                    .append("</td><td class=\"num\">").append(money(o.totalAmount()))
+                    .append("</td><td class=\"date\">").append(Html.esc(o.expectedDate().toString()))
                     .append("</td><td class=\"muted\">").append(lines)
-                    .append("</td><td>");
+                    .append("</td><td><div class=\"rowactions\">");
             if (o.status() == OrderStatus.PENDING) {
                 sb.append("<form class=\"inline\" method=\"post\" action=\"/orders/fulfill\">")
                         .append("<input type=\"hidden\" name=\"id\" value=\"").append(Html.esc(o.id())).append("\">")
-                        .append("<button class=\"primary\" type=\"submit\">Fulfil</button></form>")
+                        .append("<button class=\"primary small\" type=\"submit\">Fulfil</button></form>")
                         .append("<form class=\"inline\" method=\"post\" action=\"/orders/cancel\">")
                         .append("<input type=\"hidden\" name=\"id\" value=\"").append(Html.esc(o.id())).append("\">")
-                        .append("<button class=\"danger\" type=\"submit\">Cancel</button></form>");
+                        .append("<button class=\"danger small\" type=\"submit\">Cancel</button></form>");
             } else {
-                sb.append("<span class=\"muted\">closed</span>");
+                sb.append("<span class=\"muted\">Closed</span>");
             }
-            sb.append("</td></tr>");
+            sb.append("</div></td></tr>");
         }
-        sb.append("</table>");
+        sb.append("</tbody></table></div>");
 
         var productOpts = new ArrayList<String[]>();
         for (Product p : products) {
@@ -272,19 +281,19 @@ public final class WebPages {
     public static String movements(List<StockMovement> list, IntegrityReport integrity,
                                    List<String[]> productOpts, String search) {
         var sb = new StringBuilder();
-        sb.append("<p class=\"flash ").append(integrity.valid() ? "ok" : "bad").append("\">")
-                .append(Html.esc(integrity.detail())).append("</p>");
+        sb.append(Html.statusLine(integrity.valid(), integrity.detail()));
 
         sb.append("<div class=\"toolbar\"><form method=\"get\" action=\"/movements\">")
                 .append("<input name=\"q\" placeholder=\"Search SKU, reference or reason\" value=\"")
                 .append(Html.esc(search)).append("\">")
                 .append("<button class=\"primary\" type=\"submit\">Search</button></form>");
         if (!search.isEmpty()) {
-            sb.append("<a class=\"navlink\" href=\"/movements\">Clear</a>");
+            sb.append("<a class=\"pill\" href=\"/movements\">Clear</a>");
         }
         sb.append("</div>");
 
-        sb.append(movementTable(list));
+        // The hash chain is the point of this page, so it is shown here only.
+        sb.append(movementTable(list, true));
 
         var typeOpts = new ArrayList<String[]>();
         for (MovementType t : MovementType.values()) {
@@ -302,26 +311,33 @@ public final class WebPages {
         return sb.toString();
     }
 
-    private static String movementTable(List<StockMovement> list) {
-        var sb = new StringBuilder("<table><tr><th>When</th><th>SKU</th><th>Type</th><th>Change</th>")
-                .append("<th>Before</th><th>After</th><th>Reference</th><th>By</th><th>Hash</th></tr>");
+    private static String movementTable(List<StockMovement> list, boolean showHash) {
+        var sb = new StringBuilder("<div class=\"tablewrap\"><table><thead><tr><th class=\"date\">When</th><th>SKU</th>")
+                .append("<th>Type</th><th class=\"num\">Change</th><th class=\"num\">Before</th>")
+                .append("<th class=\"num\">After</th><th>Reference</th><th>By</th>")
+                .append(showHash ? "<th>Hash</th>" : "")
+                .append("</tr></thead><tbody>");
         if (list.isEmpty()) {
-            sb.append("<tr><td colspan=\"9\" class=\"muted\">No movements recorded.</td></tr>");
+            sb.append("<tr><td colspan=\"").append(showHash ? 9 : 8)
+                    .append("\" class=\"muted\">No movements recorded.</td></tr>");
         }
         for (StockMovement m : list) {
-            sb.append("<tr><td>")
+            sb.append("<tr><td class=\"date\">")
                     .append(m.createdAt() == null ? "—" : Html.esc(m.createdAt().format(STAMP)))
-                    .append("</td><td>").append(Html.esc(m.productId()))
+                    .append("</td><td>").append(Html.sku(m.productId()))
                     .append("</td><td>").append(Html.esc(m.type().label()))
-                    .append("</td><td>").append(Html.esc(m.formattedDelta()))
-                    .append("</td><td>").append(m.quantityBefore())
-                    .append("</td><td>").append(m.quantityAfter())
+                    .append("</td><td class=\"num\">").append(Html.esc(m.formattedDelta()))
+                    .append("</td><td class=\"num\">").append(count(m.quantityBefore()))
+                    .append("</td><td class=\"num\">").append(count(m.quantityAfter()))
                     .append("</td><td>").append(Html.esc(m.referenceNo()))
                     .append("</td><td>").append(Html.esc(m.createdBy()))
-                    .append("</td><td class=\"hash\">").append(Html.esc(m.shortHash()))
-                    .append("</td></tr>");
+                    .append("</td>");
+            if (showHash) {
+                sb.append("<td class=\"hash\">").append(Html.esc(m.shortHash())).append("</td>");
+            }
+            sb.append("</tr>");
         }
-        return sb.append("</table>").toString();
+        return sb.append("</tbody></table></div>").toString();
     }
 
     // ---------- Suppliers ----------
@@ -329,27 +345,29 @@ public final class WebPages {
     public static String suppliers(List<Supplier> list, Map<String, Integer> productCounts,
                                    Supplier editing) {
         var sb = new StringBuilder();
-        sb.append("<table><tr><th>ID</th><th>Name</th><th>Contact</th><th>Email</th><th>Phone</th>")
-                .append("<th>Lead time</th><th>SKUs</th><th></th></tr>");
+        sb.append("<div class=\"tablewrap\"><table><thead><tr><th>ID</th><th>Name</th><th>Contact</th>")
+                .append("<th>Email</th><th>Phone</th><th class=\"num\">Lead time</th>")
+                .append("<th class=\"num\">SKUs</th><th></th></tr></thead><tbody>");
         if (list.isEmpty()) {
             sb.append("<tr><td colspan=\"8\" class=\"muted\">No suppliers yet.</td></tr>");
         }
         for (Supplier s : list) {
-            sb.append("<tr><td>").append(Html.esc(s.id()))
+            sb.append("<tr><td>").append(Html.sku(s.id()))
                     .append("</td><td>").append(Html.esc(s.name()))
                     .append("</td><td>").append(Html.esc(s.contactName()))
                     .append("</td><td>").append(Html.esc(s.email()))
                     .append("</td><td>").append(Html.esc(s.phone()))
-                    .append("</td><td>").append(s.leadTimeDays()).append(" days")
-                    .append("</td><td>").append(productCounts.getOrDefault(s.id(), 0))
-                    .append("</td><td><a class=\"navlink\" href=\"/suppliers?edit=")
+                    .append("</td><td class=\"num\">").append(s.leadTimeDays()).append(" days")
+                    .append("</td><td class=\"num\">").append(productCounts.getOrDefault(s.id(), 0))
+                    .append("</td><td><div class=\"rowactions\">")
+                    .append("<a class=\"linkbtn\" href=\"/suppliers?edit=")
                     .append(Html.esc(s.id())).append("\">Edit</a>")
                     .append("<form class=\"inline\" method=\"post\" action=\"/suppliers/delete\">")
                     .append("<input type=\"hidden\" name=\"id\" value=\"").append(Html.esc(s.id())).append("\">")
-                    .append("<button class=\"danger\" type=\"submit\">Delete</button></form>")
-                    .append("</td></tr>");
+                    .append("<button class=\"danger small\" type=\"submit\">Delete</button></form>")
+                    .append("</div></td></tr>");
         }
-        sb.append("</table>");
+        sb.append("</tbody></table></div>");
 
         boolean creating = editing == null;
         sb.append("<h2>").append(creating ? "Add a supplier" : "Edit " + Html.esc(editing.id())).append("</h2>")
@@ -372,7 +390,7 @@ public final class WebPages {
                 .append("<button class=\"primary\" type=\"submit\">")
                 .append(creating ? "Add supplier" : "Save changes").append("</button>");
         if (!creating) {
-            sb.append("<a class=\"navlink\" href=\"/suppliers\">Cancel</a>");
+            sb.append("<a class=\"linkbtn\" href=\"/suppliers\">Cancel</a>");
         }
         return sb.append("</form>").toString();
     }
@@ -382,31 +400,34 @@ public final class WebPages {
     public static String warehouses(List<WarehouseLocation> list, Map<String, Integer> units,
                                     Map<String, Integer> skuCounts, WarehouseLocation editing) {
         var sb = new StringBuilder();
-        sb.append("<table><tr><th>ID</th><th>Name</th><th>Manager</th><th>Address</th>")
-                .append("<th>SKUs</th><th>Units</th><th>Capacity</th><th>Used</th><th>State</th><th></th></tr>");
+        sb.append("<div class=\"tablewrap\"><table><thead><tr><th>ID</th><th>Name</th><th>Manager</th>")
+                .append("<th>Address</th><th class=\"num\">SKUs</th><th class=\"num\">Units</th>")
+                .append("<th class=\"num\">Capacity</th><th class=\"num\">Used</th><th>State</th>")
+                .append("<th></th></tr></thead><tbody>");
         if (list.isEmpty()) {
             sb.append("<tr><td colspan=\"10\" class=\"muted\">No warehouses yet.</td></tr>");
         }
         for (WarehouseLocation w : list) {
             int held = units.getOrDefault(w.id(), 0);
             int pct = w.capacity() <= 0 ? 0 : (int) Math.round(held * 100.0 / w.capacity());
-            sb.append("<tr><td>").append(Html.esc(w.id()))
+            sb.append("<tr><td>").append(Html.sku(w.id()))
                     .append("</td><td>").append(Html.esc(w.name()))
                     .append("</td><td>").append(Html.esc(w.managerName()))
                     .append("</td><td>").append(Html.esc(w.address()))
-                    .append("</td><td>").append(skuCounts.getOrDefault(w.id(), 0))
-                    .append("</td><td>").append(held)
-                    .append("</td><td>").append(w.capacity())
-                    .append("</td><td>").append(pct).append('%')
+                    .append("</td><td class=\"num\">").append(count(skuCounts.getOrDefault(w.id(), 0)))
+                    .append("</td><td class=\"num\">").append(count(held))
+                    .append("</td><td class=\"num\">").append(count(w.capacity()))
+                    .append("</td><td class=\"num\">").append(pct).append('%')
                     .append("</td><td>").append(Html.badge(w.active() ? "ACTIVE" : "INACTIVE"))
-                    .append("</td><td><a class=\"navlink\" href=\"/warehouses?edit=")
+                    .append("</td><td><div class=\"rowactions\">")
+                    .append("<a class=\"linkbtn\" href=\"/warehouses?edit=")
                     .append(Html.esc(w.id())).append("\">Edit</a>")
                     .append("<form class=\"inline\" method=\"post\" action=\"/warehouses/delete\">")
                     .append("<input type=\"hidden\" name=\"id\" value=\"").append(Html.esc(w.id())).append("\">")
-                    .append("<button class=\"danger\" type=\"submit\">Delete</button></form>")
-                    .append("</td></tr>");
+                    .append("<button class=\"danger small\" type=\"submit\">Delete</button></form>")
+                    .append("</div></td></tr>");
         }
-        sb.append("</table>");
+        sb.append("</tbody></table></div>");
 
         boolean creating = editing == null;
         sb.append("<h2>").append(creating ? "Add a warehouse" : "Edit " + Html.esc(editing.id())).append("</h2>")
@@ -428,7 +449,7 @@ public final class WebPages {
                 .append("<button class=\"primary\" type=\"submit\">")
                 .append(creating ? "Add warehouse" : "Save changes").append("</button>");
         if (!creating) {
-            sb.append("<a class=\"navlink\" href=\"/warehouses\">Cancel</a>");
+            sb.append("<a class=\"linkbtn\" href=\"/warehouses\">Cancel</a>");
         }
         return sb.append("</form>").toString();
     }
@@ -444,7 +465,8 @@ public final class WebPages {
         var sb = new StringBuilder();
         sb.append("<p class=\"muted\">These accounts work on all three platforms: this website, ")
                 .append("the desktop software and the mobile app.</p>");
-        sb.append("<table><tr><th>Username</th><th>Full name</th><th>Role</th><th>State</th><th></th></tr>");
+        sb.append("<div class=\"tablewrap\"><table><thead><tr><th>Username</th><th>Full name</th>")
+                .append("<th>Role</th><th>State</th><th></th></tr></thead><tbody>");
         for (UserAccount u : list) {
             boolean isMe = u.username().equals(me.username());
             sb.append("<tr><td>").append(Html.esc(u.username()))
@@ -452,7 +474,7 @@ public final class WebPages {
                     .append("</td><td>").append(Html.esc(u.fullName()))
                     .append("</td><td>").append(Html.badge(u.role().name()))
                     .append("</td><td>").append(Html.badge(u.active() ? "ACTIVE" : "DISABLED"))
-                    .append("</td><td>");
+                    .append("</td><td><div class=\"rowactions\">");
             if (!isMe) {
                 sb.append(action("/users/role", u.username(),
                                 "role", u.isAdmin() ? "STAFF" : "ADMIN",
@@ -462,9 +484,9 @@ public final class WebPages {
                                 u.active() ? "Disable" : "Enable",
                                 u.active() ? "danger" : "ghost"));
             }
-            sb.append("</td></tr>");
+            sb.append("</div></td></tr>");
         }
-        sb.append("</table>");
+        sb.append("</tbody></table></div>");
 
         sb.append("<h2>Add a user</h2>")
                 .append("<form class=\"grid card\" method=\"post\" action=\"/users/create\">")
@@ -472,8 +494,8 @@ public final class WebPages {
                 .append(Html.textField("Full name", "fullName", "", false))
                 .append("<label>Password<input type=\"password\" name=\"password\" required></label>")
                 .append(Html.select("Role", "role",
-                        List.of(new String[]{"STAFF", "STAFF · warehouse operations"},
-                                new String[]{"ADMIN", "ADMIN · operations and users"}),
+                        List.of(new String[]{"STAFF", "Staff · warehouse operations"},
+                                new String[]{"ADMIN", "Admin · operations and users"}),
                         "STAFF", false))
                 .append("<button class=\"primary\" type=\"submit\">Create user</button>")
                 .append("</form>");
@@ -504,13 +526,19 @@ public final class WebPages {
         return "<form class=\"inline\" method=\"post\" action=\"" + Html.esc(path) + "\">"
                 + "<input type=\"hidden\" name=\"username\" value=\"" + Html.esc(username) + "\">"
                 + "<input type=\"hidden\" name=\"" + Html.esc(field) + "\" value=\"" + Html.esc(value) + "\">"
-                + "<button class=\"" + style + "\" type=\"submit\">" + Html.esc(label) + "</button></form>";
+                + "<button class=\"" + style + " small\" type=\"submit\">" + Html.esc(label) + "</button></form>";
     }
 
     // ---------- Shared ----------
 
+    /** One money format across every page: thousands separated, two decimals. */
     private static String money(BigDecimal amount) {
-        return "Tk " + (amount == null ? "0.00" : amount.toPlainString());
+        return "Tk " + String.format(Locale.US, "%,.2f", amount == null ? BigDecimal.ZERO : amount);
+    }
+
+    /** Whole numbers get the same separator, so columns line up when read. */
+    private static String count(long n) {
+        return String.format(Locale.US, "%,d", n);
     }
 
     private static String nullSafe(String s) {
