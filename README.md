@@ -24,7 +24,7 @@ The Android app finds a server by itself, trying in order:
 2. the hosted central server (`data/SyncConfig.CLOUD_BASE_URL`)
 3. a workstation on the same Wi-Fi, found by UDP broadcast on port 8099
 
-A probe must carry the shared pairing key before the desktop replies with its address. The QR scanner and manual setup panel remain as a fallback if discovery is blocked.
+A probe must carry the shared pairing key before the desktop replies with its address. The manual setup panel remains as a fallback if discovery is blocked.
 
 Finding a server is separate from being allowed in: see **Accounts and sign-in** below.
 
@@ -55,7 +55,7 @@ The operator recorded against a stock movement or a fulfilled order is taken fro
 
 Signing in offline works because the first sign-in for an account has to reach a server: at that moment the phone stores a salted hash of the password. After that the same person can sign in with no network, keep working, and the outbox uploads when a server is back.
 
-The device pairing key (`WAREHOUSE_TOKEN`) is now only used by Wi-Fi discovery, to prove a probe came from this app. It grants no access to data, so the QR code on the desktop's Security panel carries just the server address.
+The device pairing key (`WAREHOUSE_TOKEN`) is now only used by Wi-Fi discovery, to prove a probe came from this app. It grants no access to data.
 
 See **[DEPLOY.md](DEPLOY.md)** for hosting the central server for free.
 

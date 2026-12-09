@@ -136,8 +136,8 @@ APK. The app now finds a server on its own, in this order:
 3. a workstation on the same Wi-Fi, found by UDP broadcast
 
 If all three fail it keeps working offline and uploads everything once a
-connection returns. No QR scan anywhere in that path — the QR scanner and the
-manual setup panel are still there as a fallback if discovery is blocked.
+connection returns. Nothing is paired by hand anywhere in that path — the manual
+setup panel is still there as a fallback if discovery is blocked.
 
 Finding a server is not the same as getting in. The user signs in with their own
 username and password, the server hands back a session token, and that token is
@@ -162,9 +162,56 @@ DB_PASS="mypassword" \
 ./start-warehouse.sh
 ```
 
-With no variables set it behaves exactly as before: MariaDB if running, else a
+An app started from the desktop menu inherits no variables, so an **installed**
+copy reads the same three keys from a settings file instead:
+
+```
+~/.config/warehouse-management/env
+
+DB_URL=jdbc:postgresql://ep-...neon.tech/warehouse?sslmode=require
+DB_USER=myuser
+DB_PASS=mypassword
+```
+
+A real environment variable always wins over the file, and the file lives
+outside the project so no password is ever committed. Give it `chmod 600`.
+
+With neither set it behaves exactly as before: MariaDB if running, else a
 local H2 file. That fallback is deliberate — the desktop still works with no
 internet.
+
+---
+
+## 6. Install the desktop app on a machine
+
+`jpackage` turns the built jar into a self-contained app with its own Java
+runtime, so the machine it is installed on needs no JDK and no Maven:
+
+```bash
+mvn -DskipTests package
+mkdir -p /tmp/wh/input && cp target/warehouse-management-*.jar /tmp/wh/input/
+cp -r target/app-libs/libs /tmp/wh/input/libs
+
+jpackage --type app-image --name warehouse-management --app-version 1.0.0 \
+  --input /tmp/wh/input --main-jar warehouse-management-1.0-SNAPSHOT.jar \
+  --main-class DesktopLauncher --icon src/main/resources/icon.png \
+  --dest target/dist \
+  --java-options "--enable-native-access=ALL-UNNAMED" \
+  --java-options "--sun-misc-unsafe-memory-access=allow"
+
+# Debian's JDK ships separate debug symbols that jlink copies in; they are
+# about 700 MB of the result and are not needed to run anything.
+find target/dist -name "*.debuginfo" -delete
+```
+
+`DesktopLauncher` exists for exactly this: JavaFX is on the classpath rather
+than the module path, and launching through it skips the module check that
+would otherwise refuse to start.
+
+Swap `--type app-image` for `--type deb` to get an installer instead
+(`sudo dpkg -i target/dist/warehouse-management_1.0.0_amd64.deb`, installs to
+`/opt/warehouse-management`). Either way the app reads the settings file above,
+so it opens on the same central data as the phone and the website.
 
 ---
 
