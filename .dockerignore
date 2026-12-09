@@ -3,8 +3,7 @@ android/
 .git/
 .github/
 .idea/
-.vscode/
 *.class
-*.md
+readme.txt
 *.db
 *.mv.db
