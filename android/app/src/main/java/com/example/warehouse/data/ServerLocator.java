@@ -43,7 +43,7 @@ public final class ServerLocator {
         if (cloud != null) {
             return cloud;
         }
-        return tryLan();
+        return SyncConfig.lanDiscoveryEnabled() ? tryLan() : null;
     }
 
     private static Endpoint trySaved(RemoteWarehouseClient remote) {

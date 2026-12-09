@@ -49,6 +49,23 @@ public final class SyncConfig {
         return !cloudBaseUrl.trim().isEmpty();
     }
 
+    private static boolean lanDiscoveryEnabled = true;
+
+    /** Whether discovery may broadcast for a workstation on the local network. */
+    public static boolean lanDiscoveryEnabled() {
+        return lanDiscoveryEnabled;
+    }
+
+    /**
+     * The same idea as the cloud switch, for the last step of discovery. A test
+     * machine may well have the desktop app running on it, and a test that
+     * simulates "no server reachable" would otherwise find that workstation and
+     * be refused by its accounts instead.
+     */
+    public static void setLanDiscoveryForTesting(boolean enabled) {
+        lanDiscoveryEnabled = enabled;
+    }
+
     private SyncConfig() {
     }
 }
