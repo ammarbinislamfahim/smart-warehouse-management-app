@@ -29,8 +29,24 @@ public final class SyncConfig {
      */
     public static final String CLOUD_BASE_URL = "https://warehouse-central.onrender.com";
 
+    private static String cloudBaseUrl = CLOUD_BASE_URL;
+
+    /** The cloud address discovery should use. Normally CLOUD_BASE_URL. */
+    public static String cloudBaseUrl() {
+        return cloudBaseUrl;
+    }
+
+    /**
+     * Lets a test point discovery somewhere harmless. Without it, a test that
+     * simulates "no server reachable" still finds the real hosted server over
+     * the internet and is refused there, which is not what it is checking.
+     */
+    public static void setCloudBaseUrlForTesting(String url) {
+        cloudBaseUrl = url == null ? "" : url.trim();
+    }
+
     public static boolean hasCloudServer() {
-        return !CLOUD_BASE_URL.trim().isEmpty();
+        return !cloudBaseUrl.trim().isEmpty();
     }
 
     private SyncConfig() {

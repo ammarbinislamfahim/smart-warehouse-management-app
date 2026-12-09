@@ -60,7 +60,7 @@ public final class ServerLocator {
         if (!SyncConfig.hasCloudServer()) {
             return null;
         }
-        String url = SyncConfig.CLOUD_BASE_URL.trim();
+        String url = SyncConfig.cloudBaseUrl().trim();
         return RemoteWarehouseClient.isServerThere(url)
                 ? new Endpoint(url, "central cloud server")
                 : null;

@@ -8,6 +8,7 @@ import android.content.Context;
 
 import androidx.test.core.app.ApplicationProvider;
 
+import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -47,9 +48,18 @@ public class WarehouseRepositoryTest {
 
     @Before
     public void setUp() {
+        // No test may reach the real hosted server. Without this, the parts of
+        // these tests that simulate "no server reachable" still find it over
+        // the internet and are refused there, which is not what they check.
+        SyncConfig.setCloudBaseUrlForTesting("");
         Context ctx = ApplicationProvider.getApplicationContext();
         repo = new WarehouseRepository(ctx);
         repo.resetDemoData();
+    }
+
+    @After
+    public void restoreCloudAddress() {
+        SyncConfig.setCloudBaseUrlForTesting(SyncConfig.CLOUD_BASE_URL);
     }
 
     @Test
