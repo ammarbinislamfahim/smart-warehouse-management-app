@@ -199,20 +199,30 @@ public class WarehouseHttpServer {
     /**
      * The address to count sign-in failures against. Behind a hosting proxy the
      * socket address is the proxy itself, so every caller would look the same.
-     * The proxy closest to us appends the real client to X-Forwarded-For, so the
-     * last entry is the one to trust; a value the client made up sits before it.
+     * X-Forwarded-For lists the client first and each proxy it passed through
+     * after it, so the first entry is the caller.
+     *
+     * The host's own entries cannot be used instead: the hosted server sits
+     * behind a pool of proxies and the address they add changes from one
+     * request to the next, which would give every attempt its own fresh count
+     * and never limit anything.
      */
     public static String callerAddress(HttpExchange ex) {
-        String forwarded = ex.getRequestHeaders().getFirst("X-Forwarded-For");
-        if (forwarded != null && !forwarded.isBlank()) {
-            String[] hops = forwarded.split(",");
-            String closest = hops[hops.length - 1].trim();
-            if (!closest.isEmpty()) {
-                return closest;
+        var remote = ex.getRemoteAddress();
+        return callerAddress(
+                ex.getRequestHeaders().getFirst("X-Forwarded-For"),
+                remote == null ? null : remote.getAddress().getHostAddress());
+    }
+
+    /** The header-reading half of the above, kept separate so it can be tested. */
+    static String callerAddress(String forwardedHeader, String socketAddress) {
+        if (forwardedHeader != null && !forwardedHeader.isBlank()) {
+            String client = forwardedHeader.split(",")[0].trim();
+            if (!client.isEmpty()) {
+                return client;
             }
         }
-        var remote = ex.getRemoteAddress();
-        return remote == null ? "unknown" : remote.getAddress().getHostAddress();
+        return socketAddress == null || socketAddress.isBlank() ? "unknown" : socketAddress;
     }
 
     /**

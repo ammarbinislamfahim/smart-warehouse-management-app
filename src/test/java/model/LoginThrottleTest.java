@@ -73,4 +73,21 @@ public class LoginThrottleTest {
         assertEquals(LoginThrottle.key("203.0.113.7", "admin"),
                 LoginThrottle.key("203.0.113.7", "ADMIN"));
     }
+
+    @Test
+    public void theCallerIsTheFirstEntryInTheForwardedChain() {
+        // The host's proxies append themselves and the one they use changes from
+        // request to request, so only the first entry identifies the caller.
+        assertEquals("203.0.113.55",
+                WarehouseHttpServer.callerAddress("203.0.113.55, 10.9.0.4", "10.0.0.1"));
+        assertEquals("203.0.113.55",
+                WarehouseHttpServer.callerAddress("203.0.113.55, 10.9.0.9", "10.0.0.1"));
+    }
+
+    @Test
+    public void withoutAProxyTheSocketAddressIsUsed() {
+        assertEquals("192.168.1.40", WarehouseHttpServer.callerAddress(null, "192.168.1.40"));
+        assertEquals("192.168.1.40", WarehouseHttpServer.callerAddress("  ", "192.168.1.40"));
+        assertEquals("unknown", WarehouseHttpServer.callerAddress(null, null));
+    }
 }

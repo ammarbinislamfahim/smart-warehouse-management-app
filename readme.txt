@@ -116,7 +116,7 @@ environment variable always wins over the file.
 
 4.1 DESKTOP APPLICATION
 
-    mvn test            run the 48 unit and integration tests
+    mvn test            run the 50 unit and integration tests
     mvn javafx:run      compile and start the JavaFX desktop app
 
     Or use the launcher script, which also starts MariaDB if it is installed
@@ -349,7 +349,7 @@ Security radar      Statistical Z-score detection of unusual dispatches,
     controller/                Wiring between the views and the models
     web/                       The website: Html, WebPages, WebUi, FormData
 
-  src/test/java/               48 JUnit tests
+  src/test/java/               50 JUnit tests
 
   android/
     gradlew, gradlew.bat       Gradle wrapper, so no Gradle install is needed

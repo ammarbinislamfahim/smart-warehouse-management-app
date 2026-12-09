@@ -20,7 +20,7 @@ the network drops.
 [![Android](https://img.shields.io/badge/Android-API%2026--35-3DDC84?style=flat-square&logo=android&logoColor=white)](https://developer.android.com/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Neon-336791?style=flat-square&logo=postgresql&logoColor=white)](https://neon.tech/)
 [![Maven](https://img.shields.io/badge/Maven-3.9-C71A36?style=flat-square&logo=apachemaven&logoColor=white)](https://maven.apache.org/)
-[![Tests](https://img.shields.io/badge/tests-59_passing-2fbf7e?style=flat-square)](#testing)
+[![Tests](https://img.shields.io/badge/tests-61_passing-2fbf7e?style=flat-square)](#testing)
 
 [**Download**](#-download) · [**Live site**](https://warehouse-central.onrender.com) · [**Screenshots**](#-screenshots) · [**Architecture**](#-architecture) · [**Build from source**](#-build-from-source)
 
@@ -315,7 +315,7 @@ An installed desktop app launched from a menu entry inherits no environment vari
 ## 🧪 Testing
 
 ```bash
-mvn test                              # 48 desktop, server and web tests
+mvn test                              # 50 desktop, server and web tests
 cd android && ./gradlew testDebugUnitTest   # 11 Android tests
 ```
 
