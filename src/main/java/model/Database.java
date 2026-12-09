@@ -104,8 +104,16 @@ public final class Database {
         return "jdbc:h2:file:" + normalized + ";MODE=MySQL;DATABASE_TO_LOWER=TRUE;AUTO_SERVER=FALSE";
     }
 
+    /**
+     * Environment variable first, then the installed app's own settings file.
+     * Started from a desktop menu there are no variables to inherit, so the
+     * file is how an installed copy learns which database to use.
+     */
     private static String env(String key, String fallback) {
         var value = System.getenv(key);
+        if (value == null || value.isBlank()) {
+            value = LocalSettings.get(key);
+        }
         return (value != null && !value.isBlank()) ? value : fallback;
     }
 

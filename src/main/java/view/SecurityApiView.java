@@ -6,8 +6,6 @@ import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.geometry.Pos;
 import javafx.scene.Node;
-import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
 import javafx.scene.control.Button;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.Label;
@@ -15,8 +13,6 @@ import javafx.scene.control.TableView;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
-import javafx.scene.paint.Color;
-import model.QrMatrixGenerator;
 import model.WarehouseHttpServer.ApiLogEntry;
 import model.WarehouseSimulation.AnomalyAlert;
 import view.ResponsiveLayout.ResponsiveSplitPane;
@@ -37,7 +33,6 @@ public class SecurityApiView {
     public final Label accessKeyTag = new Label("••••••••••");
     public final Button revealKeyButton = new Button("Show");
     public final Button rotateKeyButton = new Button("Rotate Key");
-    public final Canvas pairingQrCanvas = new Canvas(148, 148);
     public final CheckBox lanToggleCheck = new CheckBox("Allow LAN devices");
     public final Button toggleServerButton = new Button("Start Scanner Sync");
     public final Button launchScannerButton = new Button("Launch Handheld Scanner");
@@ -90,9 +85,6 @@ public class SecurityApiView {
             serverUrlTag.setText(resolvedUrl);
         }
         updateKeyMask();
-        // The QR carries the address only. The phone still asks for a sign-in,
-        // so a photo of this screen is not a way into the data.
-        drawPairingQr(running ? "{\"u\":\"" + resolvedUrl + "\"}" : null);
         toggleServerButton.setText(running ? "Stop Scanner Sync" : "Start Scanner Sync");
     }
 
@@ -107,36 +99,6 @@ public class SecurityApiView {
             accessKeyTag.setText("Unavailable");
         } else {
             accessKeyTag.setText(keyRevealed ? currentToken : "••••••••••");
-        }
-    }
-
-    private void drawPairingQr(String payload) {
-        GraphicsContext gc = pairingQrCanvas.getGraphicsContext2D();
-        double w = pairingQrCanvas.getWidth();
-        double h = pairingQrCanvas.getHeight();
-        gc.setFill(Color.WHITE);
-        gc.fillRect(0, 0, w, h);
-        if (payload == null) {
-            gc.setFill(Color.web("#94a3b8"));
-            gc.fillText("Server Offline", 34, h / 2.0);
-            return;
-        }
-        try {
-            boolean[][] m = QrMatrixGenerator.encode(payload);
-            int n = m.length;
-            int quiet = 2;
-            double cell = Math.min(w, h) / (n + quiet * 2);
-            double ox = (w - cell * n) / 2.0;
-            double oy = (h - cell * n) / 2.0;
-            gc.setFill(Color.web("#0f172a"));
-            for (int r = 0; r < n; r++) {
-                for (int c = 0; c < n; c++) {
-                    if (m[r][c]) {
-                        gc.fillRect(ox + c * cell, oy + r * cell, Math.ceil(cell), Math.ceil(cell));
-                    }
-                }
-            }
-        } catch (RuntimeException ignored) {
         }
     }
 
@@ -205,18 +167,12 @@ public class SecurityApiView {
         launchScannerButton.getStyleClass().add("btn-accent");
         launchScannerButton.setMaxWidth(Double.MAX_VALUE);
 
-        var qrBox = new VBox(4, pairingQrCanvas);
-        qrBox.setAlignment(Pos.CENTER);
-        qrBox.setStyle("-fx-background-color: #ffffff; -fx-padding: 8; -fx-background-radius: 10; -fx-border-color: #e2e8f0; -fx-border-radius: 10;");
-
         var keyRow = new HBox(6, accessKeyTag, UiFormat.spacer(), revealKeyButton, rotateKeyButton);
         keyRow.setAlignment(Pos.CENTER_LEFT);
 
         var card = new VBox(10,
                 new VBox(2, title, sub),
                 new HBox(8, UiFormat.fieldLabel("Status"), UiFormat.spacer(), serverStatusTag),
-                UiFormat.fieldLabel("Scan QR in mobile app to find this server"),
-                qrBox,
                 UiFormat.fieldLabel("Device Pairing Key (Wi-Fi discovery)"),
                 keyRow,
                 UiFormat.fieldLabel("Endpoint (sign-in required)"),

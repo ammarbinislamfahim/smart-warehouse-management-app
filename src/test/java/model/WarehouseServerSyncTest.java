@@ -33,17 +33,6 @@ public class WarehouseServerSyncTest {
     }
 
     @Test
-    public void qrMatrixEncodesPairingPayloadWithFinderPatterns() {
-        boolean[][] grid = QrMatrixGenerator.encode("{\"u\":\"http://192.168.0.109:8085\",\"t\":\"A7K9M2P4X8\"}");
-        int n = grid.length;
-        assertTrue(n >= 29 && (n - 17) % 4 == 0);
-        // Check 3 finder pattern centers are dark
-        assertTrue(grid[3][3]);
-        assertTrue(grid[3][n - 4]);
-        assertTrue(grid[n - 4][3]);
-    }
-
-    @Test
     public void httpServerEnforcesTokenAuthAndSupportsFullCrudAndOrders() throws Exception {
         Path tempDir = Files.createTempDirectory("wm-http-sync");
         Database db = Database.forH2Path(tempDir.resolve("sync-db"));
