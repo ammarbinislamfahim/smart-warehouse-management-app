@@ -28,7 +28,7 @@ the network drops.
 
 ---
 
-## 📽️ See it running
+## See it running
 
 ![Desktop application walkthrough](docs/media/demo.gif)
 
@@ -36,7 +36,7 @@ the network drops.
 
 ---
 
-## ✨ What it does
+##  What it does
 
 |     | Feature | Detail |
 | :-: | ------- | ------ |
@@ -53,7 +53,7 @@ the network drops.
 
 ---
 
-## 🖼️ Screenshots
+##  Screenshots
 
 ### Website — the central server's own UI
 
@@ -123,7 +123,7 @@ the network drops.
 
 ---
 
-## 📥 Download
+##  Download
 
 Installers for all four platforms are built by GitHub Actions from the tagged source.
 
@@ -144,7 +144,7 @@ allow installation from an unknown source.
 
 ---
 
-## 🏗️ Architecture
+##  Architecture
 
 ```mermaid
 flowchart TB
@@ -218,7 +218,7 @@ purchase orders, so replaying it later could order stock twice.
 
 ---
 
-## 🔐 Security
+## Security
 
 This repository is public and the server it talks to is live, so the boundaries are worth
 stating plainly.
@@ -238,7 +238,7 @@ The `warehouse123` default in `AuthService` applies only to a database started w
 
 ---
 
-## 🚀 Build from source
+##  Build from source
 
 ### What you need
 
@@ -312,7 +312,7 @@ An installed desktop app launched from a menu entry inherits no environment vari
 
 ---
 
-## 🧪 Testing
+##  Testing
 
 ```bash
 mvn test                              # 50 desktop, server and web tests
@@ -325,7 +325,7 @@ the offline outbox and its replay ordering, the H2 fallback, and the sign-in thr
 
 ---
 
-## 📁 Project layout
+##  Project layout
 
 ```
 pom.xml                  Maven build for the desktop app and the server
