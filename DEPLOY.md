@@ -7,6 +7,20 @@ read and write one shared database.
 Two free accounts are needed: **Neon** for the database and **Render** for the
 server.
 
+## Already running
+
+This project is deployed. The steps below are the recipe for doing it again.
+
+| What | Where |
+|------|-------|
+| Website and REST API | <https://warehouse-central.onrender.com> |
+| Health check | <https://warehouse-central.onrender.com/healthz> |
+| Database | Neon project `warehouse-central`, database `warehouse`, Singapore |
+
+The six secrets live in the Render dashboard, not in this repository. Sign in
+on the website with the `ADMIN_USER` account, then add everyone else from the
+**Users** page.
+
 ---
 
 ## 1. Create the database (Neon)

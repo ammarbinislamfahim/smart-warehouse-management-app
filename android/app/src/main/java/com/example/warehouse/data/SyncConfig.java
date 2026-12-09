@@ -27,7 +27,7 @@ public final class SyncConfig {
      * This is only an address, not a secret: nobody gets any data from it until
      * they sign in with their own username and password.
      */
-    public static final String CLOUD_BASE_URL = "";
+    public static final String CLOUD_BASE_URL = "https://warehouse-central.onrender.com";
 
     public static boolean hasCloudServer() {
         return !CLOUD_BASE_URL.trim().isEmpty();
