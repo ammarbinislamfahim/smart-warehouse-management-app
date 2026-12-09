@@ -116,7 +116,7 @@ environment variable always wins over the file.
 
 4.1 DESKTOP APPLICATION
 
-    mvn test            run the 43 unit and integration tests
+    mvn test            run the 48 unit and integration tests
     mvn javafx:run      compile and start the JavaFX desktop app
 
     Or use the launcher script, which also starts MariaDB if it is installed
@@ -250,6 +250,12 @@ can run every warehouse operation but cannot manage users.
 Disabling an account deletes its sessions, so a lost phone loses access
 immediately. Changing a password signs that person's other devices out.
 
+model/LoginThrottle slows password guessing down. Five failed sign-ins for the
+same account from the same address start a 15-minute cooldown, and the server
+answers 429 until it passes. The address and the username are counted together
+on purpose: a lock on the username alone would let anybody shut an
+administrator out deliberately. A correct password clears the count at once.
+
 The operator recorded against a stock movement or a fulfilled order is taken
 from the session, never from the request body, so a phone cannot claim to be
 somebody else by editing its JSON.
@@ -343,7 +349,7 @@ Security radar      Statistical Z-score detection of unusual dispatches,
     controller/                Wiring between the views and the models
     web/                       The website: Html, WebPages, WebUi, FormData
 
-  src/test/java/               43 JUnit tests
+  src/test/java/               48 JUnit tests
 
   android/
     gradlew, gradlew.bat       Gradle wrapper, so no Gradle install is needed

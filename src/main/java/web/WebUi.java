@@ -14,6 +14,7 @@ import java.util.Optional;
 
 import model.AuthService;
 import model.Database;
+import model.LoginThrottle;
 import model.Order;
 import model.Order.OrderStatus;
 import model.Order.OrderType;
@@ -50,6 +51,7 @@ public final class WebUi {
     private final SupplierModel suppliers;
     private final WarehouseModel warehouses;
     private final Runnable onDataMutated;
+    private LoginThrottle loginThrottle = new LoginThrottle();
 
     public WebUi(AuthService auth, ProductModel products, OrderModel orders,
                  StockMovementModel movements, SupplierModel suppliers,
@@ -64,6 +66,8 @@ public final class WebUi {
     }
 
     public void register(WarehouseHttpServer server) {
+        // Share the server's limiter so guesses at the API and the login page add up.
+        this.loginThrottle = server.getLoginThrottle();
         server.addHandler("/app.css", this::serveCss);
         server.addHandler("/theme", this::handleTheme);
         server.addHandler("/login", this::handleLogin);
@@ -195,13 +199,26 @@ public final class WebUi {
     private void handleLogin(HttpExchange ex) throws IOException {
         if ("POST".equalsIgnoreCase(ex.getRequestMethod())) {
             FormData form = FormData.parse(readBody(ex));
+            String key = LoginThrottle.key(
+                    WarehouseHttpServer.callerAddress(ex), form.get("username"));
+
+            var wait = loginThrottle.retryAfter(key);
+            if (!wait.isZero()) {
+                sendHtml(ex, 429, Html.loginPage(themeCookie(ex),
+                        "Too many failed sign-ins. Try again in " + wait.toMinutes() + " min.",
+                        null));
+                return;
+            }
             try {
                 var session = auth.login(form.get("username"), form.get("password"), "web-browser");
+                loginThrottle.recordSuccess(key);
                 ex.getResponseHeaders().add("Set-Cookie",
-                        "wmsession=" + session.token() + "; Path=/; HttpOnly; SameSite=Lax; Max-Age="
+                        "wmsession=" + session.token() + "; Path=/; HttpOnly; SameSite=Lax"
+                                + secureFlag(ex) + "; Max-Age="
                                 + (AuthService.SESSION_DAYS * 24 * 60 * 60));
                 redirect(ex, "/");
             } catch (IllegalArgumentException e) {
+                loginThrottle.recordFailure(key);
                 sendHtml(ex, 401, Html.loginPage(themeCookie(ex), message(e), null));
             }
             return;
@@ -215,6 +232,18 @@ public final class WebUi {
         auth.logout(sessionCookie(ex));
         ex.getResponseHeaders().add("Set-Cookie", "wmsession=; Path=/; Max-Age=0");
         redirect(ex, "/login?msg=" + enc("Signed out"));
+    }
+
+    /**
+     * Marks the session cookie HTTPS-only when the request arrived over HTTPS.
+     * The hosted server sits behind a proxy that ends TLS and says so in
+     * X-Forwarded-Proto. On a plain LAN workstation there is no HTTPS, and
+     * setting the flag there would make the browser drop the cookie and no
+     * sign-in would ever stick.
+     */
+    private static String secureFlag(HttpExchange ex) {
+        String proto = ex.getRequestHeaders().getFirst("X-Forwarded-Proto");
+        return proto != null && proto.toLowerCase().contains("https") ? "; Secure" : "";
     }
 
     /** Who the browser's cookie belongs to, if the session is still valid. */

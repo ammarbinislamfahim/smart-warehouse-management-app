@@ -65,6 +65,7 @@ public class WarehouseHttpServer {
     private final WarehouseModel warehouseModel;
     private final Consumer<ApiLogEntry> logger;
     private final Runnable onDataMutated;
+    private final LoginThrottle loginThrottle = new LoginThrottle();
 
     private HttpServer server;
     private int port = -1;
@@ -188,6 +189,30 @@ public class WarehouseHttpServer {
     /** The sign-in service backing this server, shared with the website. */
     public AuthService getAuth() {
         return auth;
+    }
+
+    /** Guesswork limiter, shared so the API and the website count the same attempts. */
+    public LoginThrottle getLoginThrottle() {
+        return loginThrottle;
+    }
+
+    /**
+     * The address to count sign-in failures against. Behind a hosting proxy the
+     * socket address is the proxy itself, so every caller would look the same.
+     * The proxy closest to us appends the real client to X-Forwarded-For, so the
+     * last entry is the one to trust; a value the client made up sits before it.
+     */
+    public static String callerAddress(HttpExchange ex) {
+        String forwarded = ex.getRequestHeaders().getFirst("X-Forwarded-For");
+        if (forwarded != null && !forwarded.isBlank()) {
+            String[] hops = forwarded.split(",");
+            String closest = hops[hops.length - 1].trim();
+            if (!closest.isEmpty()) {
+                return closest;
+            }
+        }
+        var remote = ex.getRemoteAddress();
+        return remote == null ? "unknown" : remote.getAddress().getHostAddress();
     }
 
     /**
@@ -344,13 +369,28 @@ public class WarehouseHttpServer {
             return;
         }
         String username = "";
+        String throttleKey = "";
         try {
             var body = MiniJson.parseObject(readBody(ex));
             username = MiniJson.str(body, "username").trim();
+            throttleKey = LoginThrottle.key(callerAddress(ex), username);
+
+            var wait = loginThrottle.retryAfter(throttleKey);
+            if (!wait.isZero()) {
+                long seconds = Math.max(1, wait.toSeconds());
+                ex.getResponseHeaders().set("Retry-After", String.valueOf(seconds));
+                sendJson(ex, 429,
+                        "{\"error\":" + q("Too many failed sign-ins. Try again in "
+                                + wait.toMinutes() + " min.") + "}",
+                        "Throttled sign-in for '" + username + "'");
+                return;
+            }
+
             var session = auth.login(
                     username,
                     MiniJson.str(body, "password"),
                     MiniJson.str(body, "deviceId", "unknown-device"));
+            loginThrottle.recordSuccess(throttleKey);
             String json = "{\"ok\":true,\"token\":" + q(session.token())
                     + ",\"username\":" + q(session.user().username())
                     + ",\"fullName\":" + q(session.user().displayName())
@@ -359,6 +399,9 @@ public class WarehouseHttpServer {
             sendJson(ex, 200, json, "Signed in: " + session.user().username()
                     + " (" + session.user().role() + ")");
         } catch (IllegalArgumentException e) {
+            if (!throttleKey.isEmpty()) {
+                loginThrottle.recordFailure(throttleKey);
+            }
             // 401 rather than 400: the request was fine, the credentials were not.
             sendJson(ex, 401, "{\"error\":" + q(e.getMessage()) + "}",
                     "Failed sign-in attempt for '" + username + "': " + e.getMessage());
