@@ -27,7 +27,6 @@ Thumbs.db
 warehouse-management.desktop
 
 # Local runtime DB & scratch
-.superpowers/
 *.mv.db
 *.trace.db
 *.db
