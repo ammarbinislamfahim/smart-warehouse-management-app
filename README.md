@@ -352,6 +352,10 @@ android/app/src/main/java/com/example/warehouse/
 Full setup, packaging and hosting notes — including the `jpackage` recipe — are in
 [`readme.txt`](readme.txt).
 
+## License
+
+[MIT](LICENSE). The libraries it uses keep their own licences.
+
 ---
 
 <div align="center">
